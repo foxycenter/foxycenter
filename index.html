@@ -294,7 +294,7 @@ document.getElementById('connectBtn').addEventListener('click', async()=>{
     await p.connect();
     account = p.accounts && p.accounts[0] ? p.accounts[0] : null;
     if(!account) throw new Error("No se obtuvo cuenta");
-    const srcChain=parseInt(document.getElementById('payChain').value||"56");
+    const _srcRaw=document.getElementById('payChain').value||"56"; const srcChain=isNaN(parseInt(_srcRaw))?_srcRaw:parseInt(_srcRaw);
     const chainObj=CHAINS[String(srcChain)]||bsc;
     walletClient=createWalletClient({ account: { address: account, type: 'json-rpc' }, chain: chainObj, transport: custom(p) }); // FIX FIRMA TRUST: walletClient en cadena ORIGEN (Base 8453), no en mainnet. Gateway es para USDC decimals, no para firmar. Si walletClient es mainnet, Trust nunca recibe la firma de depósito en Base.
     // V11 DOCS: publicClient para allowance/receipt + rpcUrlForChain para leer cadena origen (Base 8453). Sin esto hasAllowance leía USDC Base en Mainnet y fallaba.
@@ -374,8 +374,8 @@ function detenerRelojSwap(){
     const rec=document.getElementById('recipientAddr')?.value?.trim();
     const payTok=document.getElementById('payToken')?.value||'USDT';
     const recvTok=document.getElementById('recvToken')?.value||'USDT';
-    const srcChain=parseInt(document.getElementById('payChain').value||"56");
-    const dstChain=parseInt(document.getElementById('recvChain').value||"56");
+    const _srcRaw=document.getElementById('payChain').value||"56"; const srcChain=isNaN(parseInt(_srcRaw))?_srcRaw:parseInt(_srcRaw);
+    const _dstRaw=document.getElementById('recvChain').value||"56"; const dstChain=isNaN(parseInt(_dstRaw))?_dstRaw:parseInt(_dstRaw);
     // DOCS V7 FIX: SilentSwap quiere outputs[].amount en USDC (PAY), no en ETH (RECEIVE). Ej: PAY 13 USDC -> amount=parseUsdc('13') + dest ETH. Antes mandabamos 0.0077 USDC y daba AmountOutOfRange.
     // Ej: PAY 0.10 BNB (~$65) -> RECEIVE ~64.87 USDT, no 0.10 USDT
     const vIn=parseFloat(amt)||0;
@@ -414,11 +414,43 @@ function detenerRelojSwap(){
         throw e1;
       }
     }
-    // DOCS ESTRICTO: Si origen o destino es non-EVM (BTC/LTC/SOL/TON/TRON), no usar placeOrder EVM. Requiere flujo nativo / deposito.
-    const isNonEvm = !isEvmChain(srcChain) || !isEvmChain(dstChain);
+    // DOCS ESTRICTO V22 BTC: El depósito se ramifica por SOURCE, no por DEST. Si source es EVM, depósito es EVM aunque dest sea BTC. Si source es BTC/LTC, depósito es UTXO payinAddress.
+    const isNonEvm = !isEvmChain(srcChain);
+    const isBtcSource = (String(srcChain)==='bitcoin' || String(srcChain)==='litecoin');
     if(isNonEvm){
-      st.textContent='Cotización lista para '+payTok+' en '+srcChain+' -> '+recvTok+' en '+dstChain+'. Flujo nativo (BTC/LTC/SOL/TON/TRON) requiere deposito en wallet nativa, no placeOrder EVM. Revisa dest.minDestAmount en consola.';
-      console.log('DOCS non-EVM quote', lastQuote);
+      // V22 BTC payinAddress - igual que SilentSwap: placeOrder crea la orden y devuelve payinAddress + expectedAmount. No se firma con walletClient EVM.
+      if(isBtcSource){
+        st.textContent='Creando orden BTC... espera la dirección de depósito...';
+        try{
+          let oBtc; try{ oBtc=await ssClient.placeOrder(lastQuote); }catch(ePB){ throw new Error('Error en placeOrder BTC: '+(ePB.message||ePB)); }
+          const dep=oBtc?.deposit || oBtc?.order?.deposit || oBtc;
+          const payin=dep?.payinAddress || dep?.address || oBtc?.payinAddress || 'Revisa consola';
+          const expSats=dep?.expectedAmount || dep?.expectedSats || dep?.amount || oBtc?.expectedAmount || '';
+          const expBtc = expSats ? (Number(expSats)/100000000).toFixed(8) : amt;
+          // Mostrar caja BTC payinAddress limpia, sin challa
+          let box=document.getElementById('btcPayinBox');
+          if(!box){
+            box=document.createElement('div');
+            box.id='btcPayinBox';
+            box.style.cssText='background:#0c0c12;border:1px solid #ff6a00;border-radius:14px;padding:14px;margin-top:12px;text-align:center';
+            const stEl=document.getElementById('swapStatus'); if(stEl && stEl.parentNode) stEl.parentNode.insertBefore(box, stEl.nextSibling);
+          }
+          box.innerHTML='<div style="font-size:12px;color:#8b8ba3;letter-spacing:1px;font-weight:700">ENVÍA EXACTAMENTE</div><div style="font-size:20px;font-weight:800;color:#fff;margin:6px 0">'+expBtc+' '+(String(srcChain)==='bitcoin'?'BTC':'LTC')+'</div><div style="font-size:12px;color:#8b8ba3">A ESTA DIRECCIÓN</div><div style="font-size:13px;color:#fff;word-break:break-all;background:#17171f;padding:10px;border-radius:10px;margin:8px 0">'+payin+'</div><button id="copyBtcPayin" style="background:#ff6a00;color:#000;border:none;border-radius:999px;padding:10px 18px;font-weight:800;cursor:pointer">Copiar dirección</button><div style="font-size:12px;color:#ffcc88;margin-top:8px">Desde tu wallet BTC (Trust BTC, Unisat, Xverse). No mandes menos ni más, si no el swap no se completa. Ref: '+(oBtc?.reference||oBtc?.id||'')+'</div>';
+          const cb=document.getElementById('copyBtcPayin'); if(cb) cb.onclick=()=>{ try{ navigator.clipboard.writeText(payin); cb.textContent='Copiado ✓'; setTimeout(()=>cb.textContent='Copiar dirección',2000); }catch(e){} };
+          st.textContent='Orden BTC creada. Envía '+expBtc+' '+(String(srcChain)==='bitcoin'?'BTC':'LTC')+' a la dirección de abajo.';
+          console.log('BTC payinAddress order', oBtc, 'payin', payin, 'expectedSats', expSats);
+          const _sbN=document.getElementById('swapBtn'); if(_sbN){ _sbN.textContent='Hacer Swap'; _sbN.disabled=false; _sbN.style.opacity='1'; }
+          lastQuote=null;
+          return;
+        }catch(eBtc){
+          st.textContent='Error BTC: '+(eBtc.message||eBtc);
+          const _sbE=document.getElementById('swapBtn'); if(_sbE){ _sbE.textContent='Hacer Swap'; _sbE.disabled=false; _sbE.style.opacity='1'; }
+          return;
+        }
+      }
+      // SOL / TON / TRON todavía sin adapter - cotiza pero no hace placeOrder nativo
+      st.textContent='Cotización lista para '+payTok+' en '+srcChain+' -> '+recvTok+' en '+dstChain+'. SOL / TON / TRON requieren adapter nativo, todavía no agregado. Revisa consola.';
+      console.log('DOCS non-EVM quote (SOL/TON/TRON pendiente)', lastQuote);
       const _sbN=document.getElementById('swapBtn'); if(_sbN){ _sbN.textContent='Hacer Swap'; _sbN.disabled=false; _sbN.style.opacity='1'; }
       return;
     }
