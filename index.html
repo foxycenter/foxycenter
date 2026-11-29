@@ -359,7 +359,15 @@ function detenerRelojSwap(){
     function buildDest(dstChain, recvTok){ // Docs any-asset: dest con live decimals, kind, chainId === outputs chainId, slippage 100
       if(recvTok==='USDC') return undefined;
       const info = (typeof getTokenInfo === 'function') ? getTokenInfo(dstChain, recvTok) : null;
-      if(!info) return undefined;
+      if(!info){
+        // V23 FIX: si es non-EVM y no hay info, igual devolver dest nativo con sentinel, no undefined. Si dest es undefined, SDK no sabe que es BTC nativo y la cotización se pega.
+        const _k2 = destKindForChain(dstChain);
+        if(_k2!=='evm'){
+          const _decMap={bitcoin:8, litecoin:8, solana:9, ton:9, tron:6};
+          return { kind: _k2, chainId: dstChain, assetId: (typeof NATIVE_TOKEN_SENTINEL!=='undefined' ? NATIVE_TOKEN_SENTINEL : 'native'), assetSymbol: recvTok, assetDecimals: _decMap[String(dstChain)]||8, slippageBps: 100 };
+        }
+        return undefined;
+      }
       const kind = destKindForChain(dstChain);
       if(kind==='evm') return { kind: 'evm', chainId: parseInt(dstChain), assetId: info.address, assetSymbol: recvTok, assetDecimals: info.decimals, slippageBps: 100 };
       return { kind: kind, chainId: dstChain, assetId: info.address, assetSymbol: recvTok, assetDecimals: info.decimals, slippageBps: 100 };
