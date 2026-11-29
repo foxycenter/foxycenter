@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FOXYCENTER - Swap Privado - RELOJ + MISMA RED</title>
+<title>FOXYCENTER · V27 DOCS DEST-ASSETS - Swap Privado - RELOJ + MISMA RED</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#0a0a0f;color:#fff;font-family:Inter,system-ui,-apple-system,sans-serif;min-height:100vh;overflow-x:hidden;width:100%}
@@ -76,12 +76,12 @@ select[id$="Chain"]{ background:#0f0f16; color:#fff; border:1px solid #2a2a35; b
 <div class="top">
   <div class="logo">
     <svg class="fox" viewBox="0 0 120 120"><defs><linearGradient id="lens" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2b2b2b"/><stop offset="100%" stop-color="#000"/></linearGradient></defs><path d="M18 38 L32 8 L52 30 Z" fill="#ff7a1a"/><path d="M24 30 L32 14 L42 28 Z" fill="#ffe6c7"/><path d="M102 38 L88 8 L68 30 Z" fill="#ff7a1a"/><path d="M96 30 L88 14 L78 28 Z" fill="#ffe6c7"/><ellipse cx="60" cy="68" rx="46" ry="40" fill="#ff7a1a"/><ellipse cx="60" cy="82" rx="32" ry="20" fill="#fff5e6"/><ellipse cx="60" cy="76" rx="6" ry="4.5" fill="#111"/><path d="M52 84 Q60 88 68 84" stroke="#111" stroke-width="1.5" fill="none" stroke-linecap="round"/><g><rect x="14" y="52" width="44" height="28" rx="10" fill="url(#lens)" stroke="#111" stroke-width="2.5"/><rect x="62" y="52" width="44" height="28" rx="10" fill="url(#lens)" stroke="#111" stroke-width="2.5"/><rect x="56" y="58" width="8" height="5" rx="2" fill="#111"/><line x1="22" y1="58" x2="34" y2="74" stroke="#fff" stroke-width="2.5" opacity="0.7" stroke-linecap="round"/><line x1="70" y1="58" x2="82" y2="74" stroke="#fff" stroke-width="2.5" opacity="0.7" stroke-linecap="round"/><line x1="14" y1="60" x2="6" y2="58" stroke="#111" stroke-width="3" stroke-linecap="round"/><line x1="106" y1="60" x2="114" y2="58" stroke="#111" stroke-width="3" stroke-linecap="round"/></g></svg>
-    <b>FOXYCENTER</b>
+    <b>FOXYCENTER · V27 DOCS DEST-ASSETS</b>
   </div>
   <div class="hero">
     <h1><span>Privacidad</span> es la necesidad.</h1>
     <p>Swap privado &bull; Seguro &bull; Sin rastreo</p>
-    <p class="funds">Usas tus propios fondos. FOXYCENTER no custodia fondos.</p>
+    <p class="funds">Usas tus propios fondos. FOXYCENTER · V27 DOCS DEST-ASSETS no custodia fondos.</p>
   </div>
   <div class="card">
     <div class="chainrow" style="display:none">
@@ -106,8 +106,8 @@ select[id$="Chain"]{ background:#0f0f16; color:#fff; border:1px solid #2a2a35; b
   
   <button class="btn" id="swapBtn" style="background:#23232f;color:#fff;border:1px solid #ff6a00">Hacer Swap</button>
   <div id="swapStatus" style="text-align:center;font-size:13px;color:#ffcc88;margin-top:10px;min-height:18px;word-break:break-all"></div>
-  <div style="text-align:center;font-size:11px;color:#5a5a6a;margin:6px 0">FOXYCENTER</div>
-  <div class="footer">&copy; 2026 FOXYCENTER - odos los derechos reservados</div>
+  <div style="text-align:center;font-size:11px;color:#5a5a6a;margin:6px 0">FOXYCENTER · V27 DOCS DEST-ASSETS</div>
+  <div class="footer">&copy; 2026 FOXYCENTER · V27 DOCS DEST-ASSETS - odos los derechos reservados</div>
 </div>
 
 <script type="module">
@@ -273,7 +273,7 @@ if(payInput) payInput.addEventListener('input',()=>{
   const usdPay = v * pPay;
   const rec = usdPay / pRecv * 0.998;
   const usdRecv = rec * pRecv;
-  if(recInput) recInput.value = (recvTokForFmt()==='USDC' || recvTokForFmt()==='USDT') ? formatUsdc(parseUsdc(String(rec.toFixed(6)))) : rec.toFixed(2); // Docs: USDC con formatUsdc, otros con 2 decimales visuales cuadrados
+  if(recInput) recInput.value = (recvTokForFmt()==='USDC' || recvTokForFmt()==='USDT') ? formatUsdc(parseUsdc(String(rec.toFixed(6)))) : (['BTC','LTC'].includes(getRecvSym()) ? rec.toFixed(8) : rec.toFixed(2)); // Docs: USDC con formatUsdc, otros con 2 decimales visuales cuadrados
   const pu=document.getElementById('payUsd'); if(pu) pu.textContent='≈ $'+fmt(usdPay)+' USD';
   const ru=document.getElementById('recvUsd'); if(ru) ru.textContent='≈ $'+fmt(usdRecv)+' USD';
   // Guardar valor sin comas para cotización
@@ -284,7 +284,7 @@ const privEl=document.querySelector('.priv');
 if(privEl) privEl.addEventListener('click',()=>{ isPrivate=!isPrivate; const sw=privEl.querySelector('.switch'); const b=privEl.querySelector('b'); if(isPrivate){ if(sw) sw.style.background='#2ecc71'; if(b) b.textContent='🛡️ PRIVATE'; } else { if(sw) sw.style.background='#444'; if(b) b.textContent='PRIVATE - OFF'; } });
 async function getProvider(){
   if(provider) return provider;
-  provider = await EthereumProvider.init({ projectId: PROJECT_ID, chains: [1,56,8453,137,42161,10], optionalChains: [43114,250,34443,4326,288], showQrModal: true, metadata: { name: "FOXYCENTER", description: "FOXYCENTER - Swap Privado", url: "https://www.foxycenter.org", icons: ["https://www.foxycenter.org/favicon.ico"] } });
+  provider = await EthereumProvider.init({ projectId: PROJECT_ID, chains: [1,56,8453,137,42161,10], optionalChains: [43114,250,34443,4326,288], showQrModal: true, metadata: { name: "FOXYCENTER · V27 DOCS DEST-ASSETS", description: "FOXYCENTER · V27 DOCS DEST-ASSETS - Swap Privado", url: "https://www.foxycenter.org", icons: ["https://www.foxycenter.org/favicon.ico"] } });
   return provider;
 }
 document.getElementById('connectBtn').addEventListener('click', async()=>{
@@ -339,6 +339,7 @@ function detenerRelojSwap(){
     const CURATED = ['USDC','USDT','ETH','WETH','DAI','WBTC','BNB','POL','CAKE','FDUSD','cbBTC','cbETH','AERO'];
     function isEvmChain(c){ return ['1','56','8453','137','42161','10','43114','250','34443','4326','288'].includes(String(c)); }
     function destKindForChain(c){
+      // SS APP lo muestra: USDC -> BTC existe. kind segun cadena destino.
       if(isEvmChain(c)) return 'evm';
       const mm={'bitcoin':'bitcoin','litecoin':'litecoin','solana':'solana','ton':'ton','tron':'tron'};
       return mm[String(c)]||'evm';
@@ -356,23 +357,41 @@ function detenerRelojSwap(){
       if(info) return { sourceToken: { address: info.address, decimals: info.decimals, symbol: payTok } };
       return { sourceAsset: payTok };
     }
-    function buildDest(dstChain, recvTok){ // Docs any-asset: dest con live decimals, kind, chainId === outputs chainId, slippage 100
+    function buildDest(dstChain, recvTok){ // SS APP: USDC -> BTC existe, dest con kind bitcoin, 8 decimales, recipient bc1q...
       if(recvTok==='USDC') return undefined;
       const info = (typeof getTokenInfo === 'function') ? getTokenInfo(dstChain, recvTok) : null;
-      if(!info){
-        // V23 FIX: si es non-EVM y no hay info, igual devolver dest nativo con sentinel, no undefined. Si dest es undefined, SDK no sabe que es BTC nativo y la cotización se pega.
-        const _k2 = destKindForChain(dstChain);
-        if(_k2!=='evm'){
-          const _decMap={bitcoin:8, litecoin:8, solana:9, ton:9, tron:6};
-          return { kind: _k2, chainId: dstChain, assetId: (typeof NATIVE_TOKEN_SENTINEL!=='undefined' ? NATIVE_TOKEN_SENTINEL : 'native'), assetSymbol: recvTok, assetDecimals: _decMap[String(dstChain)]||8, slippageBps: 100 };
-        }
-        return undefined;
-      }
       const kind = destKindForChain(dstChain);
-      if(kind==='evm') return { kind: 'evm', chainId: parseInt(dstChain), assetId: info.address, assetSymbol: recvTok, assetDecimals: info.decimals, slippageBps: 100 };
-      return { kind: kind, chainId: dstChain, assetId: info.address, assetSymbol: recvTok, assetDecimals: info.decimals, slippageBps: 100 };
+      if(kind==='evm'){
+        if(!info) return undefined;
+        return { kind: 'evm', chainId: parseInt(dstChain), assetId: info.address, assetSymbol: recvTok, assetDecimals: info.decimals, slippageBps: 100 };
+      }
+      // No-EVM: nativo, sentinel, 8 decimales BTC/LTC, 9 SOL/TON, 6 TRON. Recipient es bc1q... / direccion nativa, no 0x...
+      const _decMap={bitcoin:8, litecoin:8, solana:9, ton:9, tron:6};
+      const _dec = info?.decimals ?? _decMap[String(dstChain)] ?? 8;
+      const _assetId = (info?.address && info.address!=='native') ? info.address : (typeof NATIVE_TOKEN_SENTINEL!=='undefined' ? NATIVE_TOKEN_SENTINEL : 'native');
+      return { kind: kind, chainId: dstChain, assetId: _assetId, assetSymbol: recvTok, assetDecimals: _dec, slippageBps: 100 };
+    }
+    function isReceiveNonEvmBlocked(dstChain, recvTok){
+      // V27: desbloqueado. SS app muestra USDC -> BTC. No bloquear.
+      return false;
     }
     
+    
+    // V27 DOCS: No hardcodear menu de dest. Dest son operator-enabled. Consultar GET /dest-assets y registry.
+    async function fetchDestAssetsLive(){
+      try{
+        const urls=['https://api.silentswap.com/dest-assets','https://api.silentswap.com/sources'];
+        for(const u of urls){
+          try{
+            const r=await fetch(u);
+            if(r.ok){ const j=await r.json(); console.log('SS LIVE', u, j); window.__SS_DEST_LIVE=j; }
+          }catch(e){ console.log('SS LIVE fail', u, e.message); }
+        }
+      }catch(e){ console.log('SS LIVE error', e); }
+    }
+    // Llamar al cargar, sin bloquear swap si falla, fallback a TOKENS_SS
+    setTimeout(fetchDestAssetsLive, 800);
+
     document.getElementById('swapBtn').addEventListener('click', async()=>{
 
   const st=document.getElementById('swapStatus');
@@ -382,6 +401,8 @@ function detenerRelojSwap(){
     const rec=document.getElementById('recipientAddr')?.value?.trim();
     const payTok=document.getElementById('payToken')?.value||'USDT';
     const recvTok=document.getElementById('recvToken')?.value||'USDT';
+     // V27: USDC -> BTC existe en SS app, no bloquear.
+
     const _srcRaw=document.getElementById('payChain').value||"56"; const srcChain=isNaN(parseInt(_srcRaw))?_srcRaw:parseInt(_srcRaw);
     const _dstRaw=document.getElementById('recvChain').value||"56"; const dstChain=isNaN(parseInt(_dstRaw))?_dstRaw:parseInt(_dstRaw);
     // DOCS V7 FIX: SilentSwap quiere outputs[].amount en USDC (PAY), no en ETH (RECEIVE). Ej: PAY 13 USDC -> amount=parseUsdc('13') + dest ETH. Antes mandabamos 0.0077 USDC y daba AmountOutOfRange.
@@ -408,7 +429,7 @@ function detenerRelojSwap(){
       },1000);
       const quoteConTimeout = (params) => Promise.race([
         ssClient.quote(params),
-        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 60s - cierra y abre de nuevo, con WiFi si puedes, y dale otra vez.')), 60000))
+        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 60s. PAY '+payTok+' ('+srcChain+') -> '+recvTok+' ('+dstChain+'). Revisa si subiste V27, si PAY ETH es Ethereum (1) no Base, y prueba con WiFi.')), 60000))
       ]);
       try{
         const srcObj=buildSource(payTok, srcChain); const _destBuilt=buildDest(dstChain, recvTok); if(_destBuilt && _destBuilt.chainId!==dstChain){ throw new Error('dest.chainId debe igualar outputs[0].chainId - ruta de salida no despejada'); } const q=await quoteConTimeout({ privacy: isPrivate, inputAddress: account, sourceChainId: srcChain, ...srcObj, outputs: [{ address: rec, chainId: dstChain, amount: parseOutAmt(amt, payTok, dstChain, recvTok), dest: _destBuilt }] });
@@ -530,7 +551,10 @@ if(payChainEl) payChainEl.addEventListener('change',()=>{
     var usdPay=v*pPay;
     var recVal=usdPay/pRecv*0.998;
     var usdRecv=recVal*pRecv;
-    rec.value = recVal>=1000 ? fmtInt(recVal) : recVal.toFixed(2);
+    // V27: RECEIVE con decimales reales, no 2. BTC/LTC 8 decimales = sats visibles. No 0.00.
+    if(recTok==='BTC' || recTok==='LTC'){ rec.value = recVal.toFixed(8); }
+    else if(recTok==='SOL'){ rec.value = recVal.toFixed(9); }
+    else { rec.value = recVal>=1000 ? fmtInt(recVal) : recVal.toFixed(2); }
     var pu=document.getElementById('payUsd'); if(pu) pu.textContent='≈ $'+fmt(usdPay)+' USD';
     var ru=document.getElementById('recvUsd'); if(ru) ru.textContent='≈ $'+fmt(usdRecv)+' USD';
   }
