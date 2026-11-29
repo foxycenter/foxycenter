@@ -392,7 +392,15 @@ function detenerRelojSwap(){
         for(const u of urls){
           try{
             const r=await fetch(u);
-            if(r.ok){ const j=await r.json(); console.log('SS LIVE', u, j); window.__SS_DEST_LIVE=j; }
+            if(r.ok){ const j=await r.json(); console.log('SS LIVE', u, j); window.__SS_DEST_LIVE=j; 
+              try{
+                const s=JSON.stringify(j).toLowerCase();
+                const hasBtc = s.includes('bitcoin') || s.includes('"btc"');
+                console.log('SS DEST BTC habilitado?', hasBtc);
+                const stD=document.getElementById('swapStatus');
+                if(stD && u.includes('dest-assets')){ /* no sobreescribir si ya está cotizando */ }
+              }catch(e){}
+            }
           }catch(e){ console.log('SS LIVE fail', u, e.message); }
         }
       }catch(e){ console.log('SS LIVE error', e); }
@@ -488,11 +496,11 @@ function detenerRelojSwap(){
     if(srcChain===dstChain && payTok===recvTok){ st.textContent="Cambia moneda de RECEIVE"; return; }
     // DEBUG: mostrar valores si falla
     if(payTok==="USDC" && amt<10){ st.textContent="Monto mínimo 10 USDC no alcanzado"; return; }
-    st.textContent="Esperando cotización... "+payTok+" "+amt+" en "+srcChain+" -> "+recvTok+" en "+dstChain+" privado="+isPrivate;
+    st.textContent="Cotizando "+payTok+" "+amt+" en "+srcChain+" -> "+recvTok+" en "+dstChain+" dest="+recvTok+" a "+rec.slice(0,10)+"... privado="+isPrivate+" - Trust viene DESPUÉS de la cotización, no antes.";
     // V11 DOCS CONEXION: asegurar que Trust esté en cadena origen (Base 8453) ANTES de cotizar / placeOrder. Si Trust está en Ethereum, el depósito en Base nunca llega.
     try{ if(provider && !isNaN(srcChain)) await switchToChain(provider, srcChain); }catch(eSw2){ console.log('switch antes de cotizar falló, sigo', eSw2); }
     if(!lastQuote){
-      let segundos=60;
+      let segundos=25;
       st.textContent="Esperando cotización... ("+segundos+"s, no toques nada, deja pantalla encendida)";
       const intervalo=setInterval(()=>{
         segundos--;
@@ -501,7 +509,7 @@ function detenerRelojSwap(){
       },1000);
       const quoteConTimeout = (params) => Promise.race([
         ssClient.quote(params),
-        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 60s. PAY '+payTok+' ('+srcChain+') -> '+recvTok+' ('+dstChain+'). Revisa si subiste , si PAY ETH es Ethereum (1) no Base, y prueba con WiFi.')), 60000))
+        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 25s. PAY '+payTok+' ('+srcChain+') -> '+recvTok+' ('+dstChain+') dest='+JSON.stringify(buildDest(dstChain, recvTok))+' . Si USDC->ETH sí cotiza pero USDC->BTC no, es que BTC no está habilitado para este integrator. Prueba USDC->ETH para verificar.')), 25000))
       ]);
       try{
         const srcObj=buildSource(payTok, srcChain); const _destBuilt=buildDest(dstChain, recvTok); if(_destBuilt && _destBuilt.chainId!==dstChain){ throw new Error('dest.chainId debe igualar outputs[0].chainId - ruta de salida no despejada'); } const q=await quoteConTimeout({ privacy: isPrivate, inputAddress: account, sourceChainId: srcChain, ...srcObj, outputs: [{ address: rec, chainId: dstChain, amount: parseOutAmt(amt, payTok, dstChain, recvTok), dest: _destBuilt }] });
