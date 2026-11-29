@@ -305,7 +305,15 @@ document.getElementById('connectBtn').addEventListener('click', async()=>{
     walletStatus.textContent="Conectado: "+account+" - 12 redes EVM aprobadas";
     document.getElementById('connectBtn').textContent="Conectado - "+account.slice(0,6)+"..."+account.slice(-4);
     const rec=document.getElementById('recipientAddr');
-    if(rec && !rec.value) rec.value=account;
+    // FIX DESTINO: no autollenar con 0x... si RECEIVE es BTC / no-EVM. Esa era la falla: quedaba 0x... para BTC y SS lo rechazaba.
+    const _recvTokFix=document.getElementById('recvToken')?.value||'ETH';
+    const _isNonEvmDest=['BTC','LTC','SOL','TON','TRX'].includes(_recvTokFix);
+    if(rec && !rec.value && !_isNonEvmDest) rec.value=account;
+    if(rec && _isNonEvmDest){
+      rec.placeholder='bc1... tu dirección BTC de Trust';
+      // Si quedó 0x... de antes, limpiarlo para que no se mande a SS
+      if(rec.value && rec.value.startsWith('0x')) rec.value='';
+    }
   }catch(e){ walletStatus.textContent="Error conectar: "+(e.message||e); }
 });
 
@@ -414,9 +422,30 @@ function detenerRelojSwap(){
         else curEl.value='8453';
       }
     }
+    // FIX DESTINO: cuando cambias RECEIVE, limpiar si quedó dirección del tipo contrario y cambiar placeholder
+    function syncDestPlaceholder(tok){
+      const rec=document.getElementById('recipientAddr');
+      if(!rec) return;
+      if(['BTC','LTC'].includes(tok)){
+        rec.placeholder='bc1... tu dirección BTC de Trust';
+        if(rec.value && rec.value.startsWith('0x')) rec.value='';
+      } else if(tok==='SOL'){
+        rec.placeholder='Tu dirección SOL de Trust';
+        if(rec.value && (rec.value.startsWith('0x') || rec.value.startsWith('bc1'))) rec.value='';
+      } else if(tok==='TON'){
+        rec.placeholder='Tu dirección TON de Trust';
+        if(rec.value && (rec.value.startsWith('0x') || rec.value.startsWith('bc1'))) rec.value='';
+      } else if(tok==='TRX'){
+        rec.placeholder='Tu dirección TRX de Trust';
+        if(rec.value && (rec.value.startsWith('0x') || rec.value.startsWith('bc1'))) rec.value='';
+      } else {
+        rec.placeholder='0x... tu dirección donde recibes';
+        if(rec.value && (rec.value.startsWith('bc1') || rec.value.startsWith('1') || rec.value.startsWith('3'))) rec.value='';
+      }
+    }
     // Enganchar a cambios de token
     try{
-      document.getElementById('recvToken')?.addEventListener('change', e=>{ syncChainFromToken(e.target.value,'recv'); });
+      document.getElementById('recvToken')?.addEventListener('change', e=>{ syncChainFromToken(e.target.value,'recv'); syncDestPlaceholder(e.target.value); });
       document.getElementById('payToken')?.addEventListener('change', e=>{ syncChainFromToken(e.target.value,'pay'); });
       // Tambien cuando se elige desde el selector custom: interceptar clicks en tokenList
       document.addEventListener('click', e=>{
@@ -452,6 +481,10 @@ function detenerRelojSwap(){
     if(!account || !ssClient){ st.textContent="Conecta tu billetera"; return; }
     if(!amt || parseFloat(amt)<=0){ st.textContent="Ingresa monto"; return; }
     if(!rec){ st.textContent="Ingresa dirección destino"; return; }
+    // FIX DESTINO: si RECEIVE es BTC y pusiste 0x..., no mandar a SS, avisar altiro. Esa era la falla.
+    if(['BTC','LTC'].includes(recvTok) && rec.startsWith('0x')){ st.textContent="Esa es dirección EVM 0x..., para BTC pega tu bc1q... de Trust. Borra el 0x... y pega la bc1q..."; return; }
+    if(['BTC','LTC'].includes(recvTok) && !rec.startsWith('bc1') && !rec.startsWith('1') && !rec.startsWith('3')){ st.textContent="Para BTC la dirección debe empezar con bc1... Pega tu bc1q... de Trust."; return; }
+    if(!['BTC','LTC','SOL','TON','TRX'].includes(recvTok) && rec.startsWith('bc1')){ st.textContent="Esa es dirección BTC bc1..., para "+recvTok+" usa tu 0x... de Trust."; return; }
     if(srcChain===dstChain && payTok===recvTok){ st.textContent="Cambia moneda de RECEIVE"; return; }
     // DEBUG: mostrar valores si falla
     if(payTok==="USDC" && amt<10){ st.textContent="Monto mínimo 10 USDC no alcanzado"; return; }
@@ -657,7 +690,18 @@ if(payChainEl) payChainEl.addEventListener('change',()=>{
       b.addEventListener('click',function(){
         var s=document.getElementById(cur==='pay'?'payToken':'recvToken');
         var c=document.getElementById(cur==='pay'?'payChain':'recvChain');
-        if(s){ s.value=it.sym; s.dispatchEvent(new Event('change')); }
+        if(s){ s.value=it.sym; s.dispatchEvent(new Event('change')); 
+          if(cur==='recv'){
+            var _rec=document.getElementById('recipientAddr');
+            if(_rec){
+              if(['BTC','LTC'].includes(it.sym)){ _rec.placeholder='bc1... tu dirección BTC de Trust'; if(_rec.value && _rec.value.startsWith('0x')) _rec.value=''; }
+              else if(it.sym==='SOL'){ _rec.placeholder='Tu dirección SOL de Trust'; if(_rec.value && (_rec.value.startsWith('0x')||_rec.value.startsWith('bc1'))) _rec.value=''; }
+              else if(it.sym==='TON'){ _rec.placeholder='Tu dirección TON de Trust'; if(_rec.value && (_rec.value.startsWith('0x')||_rec.value.startsWith('bc1'))) _rec.value=''; }
+              else if(it.sym==='TRX'){ _rec.placeholder='Tu dirección TRX de Trust'; if(_rec.value && (_rec.value.startsWith('0x')||_rec.value.startsWith('bc1'))) _rec.value=''; }
+              else { _rec.placeholder='0x... tu dirección donde recibes'; if(_rec.value && (_rec.value.startsWith('bc1'))) _rec.value=''; }
+            }
+          }
+        }
         if(c){ c.value=it.chain; c.dispatchEvent(new Event('change')); }
         var dot=document.getElementById(cur==='pay'?'payTokenDot':'recvTokenDot');
         var lab=document.getElementById(cur==='pay'?'payTokenLabel':'recvTokenLabel');
