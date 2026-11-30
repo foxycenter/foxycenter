@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FOXYCENTER · V30 BTC DEST UTXO - Swap Privado - RELOJ + MISMA RED</title>
+<title>FOXYCENTER - Swap Privado</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#0a0a0f;color:#fff;font-family:Inter,system-ui,-apple-system,sans-serif;min-height:100vh;overflow-x:hidden;width:100%}
@@ -57,7 +57,7 @@ body{background:#0a0a0f;color:#fff;font-family:Inter,system-ui,-apple-system,san
   .btn{max-width:480px;margin-left:auto;margin-right:auto}
 .row input.big{font-size:19px;font-weight:300} @media (max-width:480px){.row input{font-size:28px}} 
 
-/* --- GRAFICA TOKENS V5 - como SilentSwap, sin tocar logica --- */
+/* --- GRAFICA TOKENS  - como SilentSwap, sin tocar logica --- */
 .box{ background:#17171f; border:1px solid #2a2a35; border-radius:18px; padding:14px 14px 10px; margin:10px 0; }
 .box label{ font-size:12px; letter-spacing:1px; color:#9a9ab0; font-weight:700; }
 .box .row{ display:flex; align-items:center; gap:10px; margin-top:6px; }
@@ -76,12 +76,12 @@ select[id$="Chain"]{ background:#0f0f16; color:#fff; border:1px solid #2a2a35; b
 <div class="top">
   <div class="logo">
     <svg class="fox" viewBox="0 0 120 120"><defs><linearGradient id="lens" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2b2b2b"/><stop offset="100%" stop-color="#000"/></linearGradient></defs><path d="M18 38 L32 8 L52 30 Z" fill="#ff7a1a"/><path d="M24 30 L32 14 L42 28 Z" fill="#ffe6c7"/><path d="M102 38 L88 8 L68 30 Z" fill="#ff7a1a"/><path d="M96 30 L88 14 L78 28 Z" fill="#ffe6c7"/><ellipse cx="60" cy="68" rx="46" ry="40" fill="#ff7a1a"/><ellipse cx="60" cy="82" rx="32" ry="20" fill="#fff5e6"/><ellipse cx="60" cy="76" rx="6" ry="4.5" fill="#111"/><path d="M52 84 Q60 88 68 84" stroke="#111" stroke-width="1.5" fill="none" stroke-linecap="round"/><g><rect x="14" y="52" width="44" height="28" rx="10" fill="url(#lens)" stroke="#111" stroke-width="2.5"/><rect x="62" y="52" width="44" height="28" rx="10" fill="url(#lens)" stroke="#111" stroke-width="2.5"/><rect x="56" y="58" width="8" height="5" rx="2" fill="#111"/><line x1="22" y1="58" x2="34" y2="74" stroke="#fff" stroke-width="2.5" opacity="0.7" stroke-linecap="round"/><line x1="70" y1="58" x2="82" y2="74" stroke="#fff" stroke-width="2.5" opacity="0.7" stroke-linecap="round"/><line x1="14" y1="60" x2="6" y2="58" stroke="#111" stroke-width="3" stroke-linecap="round"/><line x1="106" y1="60" x2="114" y2="58" stroke="#111" stroke-width="3" stroke-linecap="round"/></g></svg>
-    <b>FOXYCENTER · V30 BTC DEST UTXO</b>
+    <b>FOXYCENTER</b>
   </div>
   <div class="hero">
     <h1><span>Privacidad</span> es la necesidad.</h1>
     <p>Swap privado &bull; Seguro &bull; Sin rastreo</p>
-    <p class="funds">Usas tus propios fondos. FOXYCENTER · V30 BTC DEST UTXO no custodia fondos.</p>
+    <p class="funds">Usas tus propios fondos. FOXYCENTER no custodia fondos.</p>
   </div>
   <div class="card">
     <div class="chainrow" style="display:none">
@@ -106,8 +106,8 @@ select[id$="Chain"]{ background:#0f0f16; color:#fff; border:1px solid #2a2a35; b
   
   <button class="btn" id="swapBtn" style="background:#23232f;color:#fff;border:1px solid #ff6a00">Hacer Swap</button>
   <div id="swapStatus" style="text-align:center;font-size:13px;color:#ffcc88;margin-top:10px;min-height:18px;word-break:break-all"></div>
-  <div style="text-align:center;font-size:11px;color:#5a5a6a;margin:6px 0">FOXYCENTER · V30 BTC DEST UTXO</div>
-  <div class="footer">&copy; 2026 FOXYCENTER · V30 BTC DEST UTXO - odos los derechos reservados</div>
+  <div style="text-align:center;font-size:11px;color:#5a5a6a;margin:6px 0">FOXYCENTER</div>
+  <div class="footer">&copy; 2026 FOXYCENTER - odos los derechos reservados</div>
 </div>
 
 <script type="module">
@@ -184,7 +184,7 @@ const TOKENS_SS = {
     "USDT": { address: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", decimals: 6, isNative: false }
   }
 };
-// V15 DOCS ALINEADO: usar registry de SilentSwap como fuente única. TOKENS_SS solo fallback para descubiertos (SQGROW, BONE, etc.) que no están en curated.
+//  DOCS ALINEADO: usar registry de SilentSwap como fuente única. TOKENS_SS solo fallback para descubiertos (SQGROW, BONE, etc.) que no están en curated.
     function getTokenInfo(chainId, symbol){
       try{
         const reg = getAssetOnChain(symbol, Number(chainId));
@@ -213,7 +213,7 @@ const TOKENS_SS = {
     }
 
 const INTEGRATOR_ID = "int_d47760638a531b8f8e853500";
-    // V11 DOCS CONEXION - NO BORRA NADA, SOLO AGREGA LO QUE PIDE DOCS
+    //  DOCS CONEXION - NO BORRA NADA, SOLO AGREGA LO QUE PIDE DOCS
     const RPC_URLS = { "1": "https://eth.llamarpc.com", "56": "https://bsc-dataseed.bnbchain.org", "8453": "https://mainnet.base.org", "137": "https://polygon-rpc.com", "42161": "https://arb1.arbitrum.io/rpc", "10": "https://mainnet.optimism.io" };
     function rpcUrlForChainFn(chainId){ return RPC_URLS[String(chainId)] || "https://eth.llamarpc.com"; }
     async function switchToChain(p, chainIdNum){
@@ -282,25 +282,43 @@ if(payInput) payInput.addEventListener('input',()=>{
 
 const privEl=document.querySelector('.priv');
 if(privEl) privEl.addEventListener('click',()=>{ isPrivate=!isPrivate; const sw=privEl.querySelector('.switch'); const b=privEl.querySelector('b'); if(isPrivate){ if(sw) sw.style.background='#2ecc71'; if(b) b.textContent='🛡️ PRIVATE'; } else { if(sw) sw.style.background='#444'; if(b) b.textContent='PRIVATE - OFF'; } });
+function isTrustBrowser(){
+  try{
+    if(window.trustwallet) return true;
+    const eth = window.ethereum;
+    if(eth && (eth.isTrustWallet || eth.isTrust)) return true;
+    if(/Trust/i.test(navigator.userAgent||'')) return true;
+  }catch(e){}
+  return false;
+}
 async function getProvider(){
   if(provider) return provider;
-  provider = await EthereumProvider.init({ projectId: PROJECT_ID, chains: [1,56,8453,137,42161,10], optionalChains: [43114,250,34443,4326,288], showQrModal: true, metadata: { name: "FOXYCENTER · V30 BTC DEST UTXO", description: "FOXYCENTER · V30 BTC DEST UTXO - Swap Privado", url: "https://www.foxycenter.org", icons: ["https://www.foxycenter.org/favicon.ico"] } });
+  if(isTrustBrowser() && window.ethereum){
+    provider = window.ethereum;
+    return provider;
+  }
+  provider = await EthereumProvider.init({ projectId: PROJECT_ID, chains: [1,56,8453,137,42161,10], optionalChains: [43114,250,34443,4326,288], showQrModal: true, metadata: { name: "FOXYCENTER", description: "FOXYCENTER - Swap Privado", url: "https://www.foxycenter.org", icons: ["https://www.foxycenter.org/favicon.ico"] } });
   return provider;
 }
 document.getElementById('connectBtn').addEventListener('click', async()=>{
   try{
-    walletStatus.textContent="Abriendo QR... escanea con Trust";
+    walletStatus.textContent = isTrustBrowser() ? "Conectando con Trust..." : "Abriendo QR... escanea con Trust";
     const p=await getProvider();
-    await p.connect();
+    if(isTrustBrowser()){
+      const accs = await p.request({ method: 'eth_requestAccounts' });
+      p.accounts = accs;
+    } else {
+      await p.connect();
+    }
     account = p.accounts && p.accounts[0] ? p.accounts[0] : null;
     if(!account) throw new Error("No se obtuvo cuenta");
     const _srcRaw=document.getElementById('payChain').value||"56"; const srcChain=isNaN(parseInt(_srcRaw))?_srcRaw:parseInt(_srcRaw);
     const chainObj=CHAINS[String(srcChain)]||bsc;
     walletClient=createWalletClient({ account: { address: account, type: 'json-rpc' }, chain: chainObj, transport: custom(p) }); // FIX FIRMA TRUST: walletClient en cadena ORIGEN (Base 8453), no en mainnet. Gateway es para USDC decimals, no para firmar. Si walletClient es mainnet, Trust nunca recibe la firma de depósito en Base.
-    // V11 DOCS: publicClient para allowance/receipt + rpcUrlForChain para leer cadena origen (Base 8453). Sin esto hasAllowance leía USDC Base en Mainnet y fallaba.
+    //  DOCS: publicClient para allowance/receipt + rpcUrlForChain para leer cadena origen (Base 8453). Sin esto hasAllowance leía USDC Base en Mainnet y fallaba.
     let _pub=null; try{ const _srcForPub = parseInt(document.getElementById('payChain')?.value||"8453"); const _chainForPub = CHAINS[String(_srcForPub)]||base; _pub = createPublicClient({ chain: _chainForPub, transport: http(rpcUrlForChainFn(_srcForPub)) }); }catch(ePub){ console.log('publicClient falló, sigo sin él', ePub); }
     ssClient=createSilentSwapClient({ walletClient: walletClient, publicClient: _pub || undefined, rpcUrlForChain: rpcUrlForChainFn, integratorId: INTEGRATOR_ID });
-    // V11 DOCS: cambiar Trust a la cadena origen ANTES de cotizar, para que el depósito en Base llegue a Trust. Sin switch, Trust queda en Ethereum y nunca recibe aprobación.
+    //  DOCS: cambiar Trust a la cadena origen ANTES de cotizar, para que el depósito en Base llegue a Trust. Sin switch, Trust queda en Ethereum y nunca recibe aprobación.
     try{ const _srcSw = parseInt(document.getElementById('payChain')?.value||"8453"); if(!isNaN(_srcSw)) await switchToChain(p, _srcSw); }catch(eSw){ console.log('switch inicial falló, sigo', eSw); }
     walletStatus.textContent="Conectado: "+account+" - 12 redes EVM aprobadas";
     document.getElementById('connectBtn').textContent="Conectado - "+account.slice(0,6)+"..."+account.slice(-4);
@@ -328,7 +346,7 @@ function detenerRelojSwap(){
   if(box) box.style.display='none'; if(anuncio) anuncio.style.display='none';
 }
 
-    // DOCS ESTRICTO V8 - ODAS REDES Y MONEDAS:
+    // DOCS ESTRICTO  - ODAS REDES Y MONEDAS:
     // 1) Todo campo USDC usa parseUsdc, sin importar cadena origen/destino. Nunca hardcodear decimals.
     // 2) outputs[].amount es TARGET EN USDC (legacy, con integrator). Si PAY es ETH 0.01 (~$16.86), target = 16.86 USDC, no 0.01 USDC.
     //    Exact-input (amount en base units + outputs como pesos) NO es valido con integrator orders - por eso usamos legacy para todo.
@@ -365,7 +383,7 @@ function detenerRelojSwap(){
         if(!info) return undefined;
         return { kind: 'evm', chainId: parseInt(dstChain), assetId: info.address, assetSymbol: recvTok, assetDecimals: info.decimals, slippageBps: 100 };
       }
-      // V30 BTC FIRST - dest-assets real que mandaste:
+      //  BTC FIRST - dest-assets real que mandaste:
       // {"enabled":true,"defaultSlippageBps":100,"limits":{"minUsdc":12,"maxUsdc":15000},"utxoChains":{"btc":true,"ltc":true}}
       // BTC NO esta en assets[], esta en utxoChains. Por eso NO usar sentinel EVM 0x000... como assetId.
       // BTC usa simbolo como assetId, chainId string 'bitcoin', decimals 8, slippage 100 de dest-assets.
@@ -379,12 +397,12 @@ function detenerRelojSwap(){
       return { kind: kind, chainId: dstChain, assetId: _assetId, assetSymbol: recvTok, assetDecimals: _dec, slippageBps: 100 };
     }
     function isReceiveNonEvmBlocked(dstChain, recvTok){
-      // V30: desbloqueado. SS app muestra USDC -> BTC. No bloquear.
+      // : desbloqueado. SS app muestra USDC -> BTC. No bloquear.
       return false;
     }
     
     
-    // V30 DOCS: No hardcodear menu de dest. Dest son operator-enabled. Consultar GET /dest-assets y registry.
+    //  DOCS: No hardcodear menu de dest. Dest son operator-enabled. Consultar GET /dest-assets y registry.
     async function fetchDestAssetsLive(){
       try{
         const urls=['https://api.silentswap.com/dest-assets','https://api.silentswap.com/sources'];
@@ -400,7 +418,7 @@ function detenerRelojSwap(){
     setTimeout(fetchDestAssetsLive, 800);
 
     
-    // V30 FIX PEGADO: token manda cadena. Si eliges BTC en RECEIVE, recvChain debe ser bitcoin, no 1 Ethereum. Si no, SS recibe bc1q... para chainId 1 y se pega.
+    //  FIX PEGADO: token manda cadena. Si eliges BTC en RECEIVE, recvChain debe ser bitcoin, no 1 Ethereum. Si no, SS recibe bc1q... para chainId 1 y se pega.
     function syncChainFromToken(tok, side){
       const map={BTC:'bitcoin', LTC:'litecoin', SOL:'solana', TON:'ton', TRX:'tron'};
       if(map[tok]){
@@ -445,11 +463,11 @@ function detenerRelojSwap(){
     const rec=document.getElementById('recipientAddr')?.value?.trim();
     const payTok=document.getElementById('payToken')?.value||'USDT';
     const recvTok=document.getElementById('recvToken')?.value||'USDT';
-     // V30 FIX SYNTAX: sync antes de leer cadenas, una sola declaracion
+     //  FIX SYNTAX: sync antes de leer cadenas, una sola declaracion
      try{ syncChainFromToken(recvTok,'recv'); syncChainFromToken(payTok,'pay'); }catch(e){}
      let _srcRaw=document.getElementById('payChain').value||"56"; let srcChain=isNaN(parseInt(_srcRaw))?_srcRaw:parseInt(_srcRaw);
      let _dstRaw=document.getElementById('recvChain').value||"56"; let dstChain=isNaN(parseInt(_dstRaw))?_dstRaw:parseInt(_dstRaw);
-    // DOCS V7 FIX: SilentSwap quiere outputs[].amount en USDC (PAY), no en ETH (RECEIVE). Ej: PAY 13 USDC -> amount=parseUsdc('13') + dest ETH. Antes mandabamos 0.0077 USDC y daba AmountOutOfRange.
+    // DOCS  FIX: SilentSwap quiere outputs[].amount en USDC (PAY), no en ETH (RECEIVE). Ej: PAY 13 USDC -> amount=parseUsdc('13') + dest ETH. Antes mandabamos 0.0077 USDC y daba AmountOutOfRange.
     // Ej: PAY 0.10 BNB (~$65) -> RECEIVE ~64.87 USDT, no 0.10 USDT
     const vIn=parseFloat(amt)||0;
     const pPayFix=PRICES[payTok]||1; const pRecvFix=PRICES[recvTok]||1;
@@ -461,7 +479,7 @@ function detenerRelojSwap(){
     // DEBUG: mostrar valores si falla
     if(payTok==="USDC" && amt<12){ st.textContent="Monto mínimo 12 USDC - dest-assets"; return; }
     st.textContent="Esperando cotización... "+payTok+" "+amt+" en "+srcChain+" -> "+recvTok+" en "+dstChain+" privado="+isPrivate;
-    // V11 DOCS CONEXION: asegurar que Trust esté en cadena origen (Base 8453) ANTES de cotizar / placeOrder. Si Trust está en Ethereum, el depósito en Base nunca llega.
+    //  DOCS CONEXION: asegurar que Trust esté en cadena origen (Base 8453) ANTES de cotizar / placeOrder. Si Trust está en Ethereum, el depósito en Base nunca llega.
     try{ if(provider && !isNaN(srcChain)) await switchToChain(provider, srcChain); }catch(eSw2){ console.log('switch antes de cotizar falló, sigo', eSw2); }
     if(!lastQuote){
       let segundos=60;
@@ -473,7 +491,7 @@ function detenerRelojSwap(){
       },1000);
       const quoteConTimeout = (params) => Promise.race([
         ssClient.quote(params),
-        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 60s. PAY '+payTok+' ('+srcChain+') -> '+recvTok+' ('+dstChain+'). Revisa si subiste V30, si PAY ETH es Ethereum (1) no Base, y prueba con WiFi.')), 60000))
+        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 60s. PAY '+payTok+' ('+srcChain+') -> '+recvTok+' ('+dstChain+'). Revisa si subiste , si PAY ETH es Ethereum (1) no Base, y prueba con WiFi.')), 60000))
       ]);
       try{
         const srcObj=buildSource(payTok, srcChain); const _destBuilt=buildDest(dstChain, recvTok); if(_destBuilt && _destBuilt.chainId!==dstChain){ throw new Error('dest.chainId debe igualar outputs[0].chainId - ruta de salida no despejada'); } const q=await quoteConTimeout({ privacy: isPrivate, inputAddress: account, sourceChainId: srcChain, ...srcObj, outputs: [{ address: rec, chainId: dstChain, amount: parseOutAmt(amt, payTok, dstChain, recvTok), dest: _destBuilt }] });
@@ -481,17 +499,17 @@ function detenerRelojSwap(){
         clearInterval(intervalo);
       }catch(e1){
         clearInterval(intervalo);
-        // V11 DOCS: NO reintentar a ciegas con los mismos params, eso escondía el error real y dejaba pegado en neutro 120s. Mostrar error de origen / API altiro.
+        //  DOCS: NO reintentar a ciegas con los mismos params, eso escondía el error real y dejaba pegado en neutro 120s. Mostrar error de origen / API altiro.
         const _om = originErrorMsg(e1);
         if(_om){ throw new Error(_om + ' | Detalle: ' + (e1.message||e1)); }
         throw e1;
       }
     }
-    // DOCS ESTRICTO V22 BTC: El depósito se ramifica por SOURCE, no por DEST. Si source es EVM, depósito es EVM aunque dest sea BTC. Si source es BTC/LTC, depósito es UTXO payinAddress.
+    // DOCS ESTRICTO  BTC: El depósito se ramifica por SOURCE, no por DEST. Si source es EVM, depósito es EVM aunque dest sea BTC. Si source es BTC/LTC, depósito es UTXO payinAddress.
     const isNonEvm = !isEvmChain(srcChain);
     const isBtcSource = (String(srcChain)==='bitcoin' || String(srcChain)==='litecoin');
     if(isNonEvm){
-      // V22 BTC payinAddress - igual que SilentSwap: placeOrder crea la orden y devuelve payinAddress + expectedAmount. No se firma con walletClient EVM.
+      //  BTC payinAddress - igual que SilentSwap: placeOrder crea la orden y devuelve payinAddress + expectedAmount. No se firma con walletClient EVM.
       if(isBtcSource){
         st.textContent='Creando orden BTC... espera la dirección de depósito...';
         try{
@@ -545,12 +563,12 @@ function detenerRelojSwap(){
     st.textContent="Swap enviado: "+o.reference+" - revisa tu wallet, ya va en camino. ⏰ "+fmtReloj(relojSwapSeg); detenerRelojSwap(); const _sb2=document.getElementById('swapBtn'); if(_sb2){ _sb2.textContent='Hacer Swap'; _sb2.disabled=false; _sb2.style.opacity='1'; }
     lastQuote=null;
   }catch(e){
-    // DOCS V7: AmountOutOfRangeError = abajo del minimo. Mostrar visible, no quedarse pegado.
+    // DOCS : AmountOutOfRangeError = abajo del minimo. Mostrar visible, no quedarse pegado.
     if(e instanceof AmountOutOfRangeError || String(e.message||e).includes('AmountOutOfRange') || String(e.message||e).includes('out of range')){
       const st2=document.getElementById('swapStatus');
       if(st2) st2.textContent='Monto mínimo 12 USDC no alcanzado: '+ (e.message||'Monto fuera de rango') + '';
     }
-    // V11: si es error de origen / integrator, mostrarlo claro, no quedarse neutro
+    // : si es error de origen / integrator, mostrarlo claro, no quedarse neutro
     const _om2 = originErrorMsg(e);
     if(_om2){ const _stOm=document.getElementById('swapStatus'); if(_stOm) _stOm.textContent = _om2 + ' | Detalle: ' + (e.message||e); }
     lastQuote=null; detenerRelojSwap(); const _sbE=document.getElementById('swapBtn'); if(_sbE){ _sbE.textContent='Hacer Swap'; _sbE.disabled=false; _sbE.style.opacity='1'; } const _av=document.getElementById('avisoRed'); if(_av && String(e.message||e).includes('60s')){ _av.style.display='block'; _av.textContent='⚠️ Sin respuesta. Intenta de nuevo.'; } st.textContent="Error: "+(e.message||e)+" | "+payTok+" "+amt+" src="+srcChain+" dst="+dstChain+" out="+outAmt+" acct="+(account?account.slice(0,6):'sin cuenta'); console.error(e); }
@@ -595,7 +613,7 @@ if(payChainEl) payChainEl.addEventListener('change',()=>{
     var usdPay=v*pPay;
     var recVal=usdPay/pRecv*0.998;
     var usdRecv=recVal*pRecv;
-    // V30: RECEIVE con decimales reales, no 2. BTC/LTC 8 decimales = sats visibles. No 0.00.
+    // : RECEIVE con decimales reales, no 2. BTC/LTC 8 decimales = sats visibles. No 0.00.
     if(recTok==='BTC' || recTok==='LTC'){ rec.value = recVal.toFixed(8); }
     else if(recTok==='SOL'){ rec.value = recVal.toFixed(9); }
     else { rec.value = recVal>=1000 ? fmtInt(recVal) : recVal.toFixed(2); }
