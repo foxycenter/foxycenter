@@ -1,517 +1,180 @@
 <!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FOXYCENTER - Swap Privado</title>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FOXYCENTER - FoxySwap</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:#0a0a0f;color:#fff;font-family:Inter,system-ui,-apple-system,sans-serif;min-height:100vh;overflow-x:hidden;width:100%}
-.top{max-width:480px;width:100%;margin:0 auto;padding:16px 16px 0;box-sizing:border-box;overflow:hidden}
-.logo{display:flex;align-items:center;gap:12px}
-.fox{width:56px;height:56px;flex-shrink:0}
-.logo b{font-size:26px;letter-spacing:-0.5px;white-space:nowrap}
-.hero{margin:20px 0 16px;overflow:hidden;width:100%;text-align:center}
-.hero h1{font-size:32px;line-height:1.05;letter-spacing:-0.5px;word-break:break-word;overflow-wrap:break-word}
-.hero h1 span{color:#ff6a00}
-.hero p{color:#8b8ba3;margin-top:10px;font-size:15px}
-.hero .funds{color:#c7c7d6;font-size:13px;margin-top:8px}
-.card{background:#13131c;border:1px solid #23232f;border-radius:20px;padding:16px;width:100%;box-sizing:border-box;overflow:hidden}
-.chainrow{display:flex;gap:8px;margin-bottom:12px;align-items:center;width:100%;box-sizing:border-box}
-.chainrow select{flex:1;min-width:0;background:#0c0c12;color:#fff;border:1px solid #23232f;border-radius:10px;padding:10px;font-size:12px;outline:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chainrow span{color:#ff6a00;font-weight:700}
-.box{background:#0c0c12;border:1px solid #23232f;border-radius:14px;padding:14px;margin-bottom:12px}
-.box label{font-size:12px;color:#8b8ba3;letter-spacing:.5px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:6px}
-.row input{background:transparent;border:0;color:#fff;font-size:19px;font-weight:300;letter-spacing:.2px;flex:1;min-width:0;width:100%;outline:none;overflow:hidden;text-overflow:ellipsis}
-.token{background:#1a1a26;color:#fff;border:1px solid #2a2a3a;border-radius:999px;padding:8px 12px;font-weight:600;outline:none;font-size:14px}
-.arrow{text-align:center;margin:-4px 0 8px}
-.arrow span{background:#1a1a26;border:1px solid #2a2a3a;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;color:#ff6a00;font-size:18px}
-.priv{display:flex;justify-content:space-between;align-items:center;padding:12px 4px;border-top:1px solid #23232f;margin-top:4px}
-.priv b{color:#2ecc71}
-.switch{width:52px;height:28px;background:#2ecc71;border-radius:999px;position:relative}
-.switch:after{content:"";position:absolute;right:4px;top:4px;width:20px;height:20px;background:#fff;border-radius:50%}
-.fees{border-top:1px solid #23232f;padding-top:12px}
-.fees h4{font-size:13px;color:#8b8ba3;text-align:center;margin-bottom:10px;font-weight:500}
-.fee{display:flex;justify-content:space-between;padding:8px 0;font-size:14px;color:#c7c7d6}
-.fee b{color:#fff}
-.fee .green{color:#2ecc71}
-.btn{width:100%;background:#ff6a00;color:#000;border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:700;margin-top:16px;cursor:pointer}
-.powered{text-align:center;color:#8b8ba3;font-size:13px;margin-top:14px;letter-spacing:.3px}
-.powered b{color:#fff}
-.footer{text-align:center;color:#666;font-size:12px;padding:16px 0 30px}
-
-  .upg{display:flex;gap:8px;align-items:center;justify-content:center;background:#0f2a1a;border:1px solid #2ecc71;border-radius:999px;padding:8px 12px;margin:14px 0 0;font-size:12px;color:#2ecc71;font-weight:700}
-  .dot{width:9px;height:9px;background:#2ecc71;border-radius:50%;box-shadow:0 0 0 4px rgba(46,204,113,.25)}
-  .upgBox{background:#0c0c12;border:1px solid #2ecc71;border-radius:14px;padding:12px;margin-bottom:12px}
-  .upgBox b{color:#2ecc71}
-@media (max-width:480px){.top{padding:12px 12px 0}.logo b{font-size:22px}.fox{width:48px;height:48px}.hero h1{font-size:28px}.chainrow{flex-direction:column}.chainrow select{width:100%;flex:none}.chainrow span{transform:rotate(90deg)}.row input{font-size:19px;width:80px;font-weight:300}.card{padding:14px}}
-
-  body{display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
-  .top{width:100%;max-width:480px;margin:0 auto !important;padding:16px 16px 0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center}
-  .logo{width:100%;justify-content:center}
-  .hero{width:100%;text-align:center}
-  .hero h1,.hero p{ text-align:center}
-  .card{width:100%;max-width:480px;margin:0 auto;box-sizing:border-box}
-  .powered,.footer{width:100%;text-align:center}
-  .btn{max-width:480px;margin-left:auto;margin-right:auto}
-.row input.big{font-size:19px;font-weight:300} @media (max-width:480px){.row input{font-size:28px}} 
-
-/* --- GRAFICA TOKENS  - como SilentSwap, sin tocar logica --- */
-.box{ background:#17171f; border:1px solid #2a2a35; border-radius:18px; padding:14px 14px 10px; margin:10px 0; }
-.box label{ font-size:12px; letter-spacing:1px; color:#9a9ab0; font-weight:700; }
-.box .row{ display:flex; align-items:center; gap:10px; margin-top:6px; }
-.box .row input{ flex:1; background:transparent; border:none; outline:none; color:#fff; font-size:19px; font-weight:300; letter-spacing:.2px; padding:4px 0; min-width:0; }
-.box .row input::placeholder{ color:#8b8ba3; font-size:19px; font-weight:300; }
-select.token{ background:#23232f; color:#fff; border:1px solid #ff6a00; border-radius:999px; padding:8px 12px 8px 10px; font-size:16px; font-weight:800; cursor:pointer; min-width:112px; text-align:left; }
-select.token:focus{ outline:2px solid #ff6a00; }
-.token-badge{ display:inline-flex; align-items:center; gap:6px; background:#23232f; border:1px solid #3a3a4a; border-radius:999px; padding:6px 10px; font-size:14px; font-weight:800; color:#fff; white-space:nowrap; }
-.token-dot{ width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; color:#fff; flex-shrink:0; }
-.token-sub{ font-size:12px; color:#8b8ba3; margin-top:6px; display:flex; justify-content:space-between; gap:8px; }
-.chain-pill{ background:#0f0f16; border:1px solid #2a2a35; border-radius:999px; padding:4px 10px; font-size:12px; color:#c7c7d6; }
-select[id$="Chain"]{ background:#0f0f16; color:#fff; border:1px solid #2a2a35; border-radius:999px; padding:8px 10px; font-size:13px; font-weight:600; }
-.token-btn{display:inline-flex;align-items:center;gap:8px;background:#23232f;border:1px solid #3a3a4a;border-radius:999px;padding:8px 14px;font-size:16px;font-weight:800;color:#fff;cursor:pointer;white-space:nowrap}.token-modal{position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;display:none;align-items:flex-start;justify-content:center;padding:16px}.token-modal.open{display:flex}.token-sheet{width:100%;max-width:480px;background:#0f0f16;border:1px solid #2a2a35;border-radius:20px;margin-top:40px;overflow:hidden}.token-sheet-head{display:flex;justify-content:space-between;align-items:center;padding:16px;border-bottom:1px solid #22222e}.token-close{background:#1a1a26;border:1px solid #2a2a35;color:#fff;border-radius:12px;width:36px;height:36px;font-size:16px;cursor:pointer}.token-search{margin:12px;background:#1a1a26;border:1px solid #2a2a35;border-radius:12px;padding:12px;display:flex;gap:8px;align-items:center}.token-search input{background:transparent;border:none;outline:none;color:#fff;font-size:15px;width:100%}.token-filters{display:flex;gap:8px;overflow-x:auto;padding:0 12px 12px}.token-filter{background:#1a1a26;border:1px solid #2a2a35;color:#fff;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}.token-filter.active{background:#fff;color:#000}.token-list{max-height:420px;overflow-y:auto}.token-item{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid #1a1a26;cursor:pointer;text-align:left;width:100%;background:transparent;border:none}.token-item:hover{background:#1a1a26}.tok-name{font-size:16px;font-weight:800;color:#fff}.tok-meta{font-size:13px;color:#8b8ba3}.tok-selected{font-size:11px;color:#8b8ba3;letter-spacing:1px;margin-left:8px}</style>
-</head>
-<body>
-<div class="top">
-  <div class="logo">
-    <svg class="fox" viewBox="0 0 120 120"><defs><linearGradient id="lens" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2b2b2b"/><stop offset="100%" stop-color="#000"/></linearGradient></defs><path d="M18 38 L32 8 L52 30 Z" fill="#ff7a1a"/><path d="M24 30 L32 14 L42 28 Z" fill="#ffe6c7"/><path d="M102 38 L88 8 L68 30 Z" fill="#ff7a1a"/><path d="M96 30 L88 14 L78 28 Z" fill="#ffe6c7"/><ellipse cx="60" cy="68" rx="46" ry="40" fill="#ff7a1a"/><ellipse cx="60" cy="82" rx="32" ry="20" fill="#fff5e6"/><ellipse cx="60" cy="76" rx="6" ry="4.5" fill="#111"/><path d="M52 84 Q60 88 68 84" stroke="#111" stroke-width="1.5" fill="none" stroke-linecap="round"/><g><rect x="14" y="52" width="44" height="28" rx="10" fill="url(#lens)" stroke="#111" stroke-width="2.5"/><rect x="62" y="52" width="44" height="28" rx="10" fill="url(#lens)" stroke="#111" stroke-width="2.5"/><rect x="56" y="58" width="8" height="5" rx="2" fill="#111"/><line x1="22" y1="58" x2="34" y2="74" stroke="#fff" stroke-width="2.5" opacity="0.7" stroke-linecap="round"/><line x1="70" y1="58" x2="82" y2="74" stroke="#fff" stroke-width="2.5" opacity="0.7" stroke-linecap="round"/><line x1="14" y1="60" x2="6" y2="58" stroke="#111" stroke-width="3" stroke-linecap="round"/><line x1="106" y1="60" x2="114" y2="58" stroke="#111" stroke-width="3" stroke-linecap="round"/></g></svg>
-    <b>FOXYCENTER</b>
-  </div>
-  <div class="hero">
-    <h1><span>Privacidad</span> es la necesidad.</h1>
-    <p>Swap privado &bull; Seguro &bull; Sin rastreo</p>
-    <p class="funds">Usas tus propios fondos. FOXYCENTER no custodia fondos.</p>
-  </div>
-  <div class="card">
-    <div class="chainrow" style="display:none">
-      <select id="payChain"><option value="56">BNB Chain (56)</option><option value="8453" selected>Base (8453)</option><option value="1">Ethereum (1)</option><option value="137">Polygon (137)</option><option value="bitcoin">Bitcoin - BTC</option><option value="litecoin">Litecoin - LTC</option><option value="solana">Solana - SOL</option><option value="ton">TON - ON</option><option value="tron">TRON - RX</option></select>
-      <span>&rarr;</span>
-      <select id="recvChain"><option value="56">BNB Chain (56)</option><option value="8453">Base (8453)</option><option value="1" selected>Ethereum (1)</option><option value="137">Polygon (137)</option><option value="bitcoin">Bitcoin - BTC</option><option value="litecoin">Litecoin - LTC</option><option value="solana">Solana - SOL</option><option value="ton">TON - ON</option><option value="tron">TRON - RX</option></select>
-    </div>
-    <div class="box"><label>PAY</label><div class="row"><input id="payAmount" value="" placeholder="0.00"><button type="button" id="payTokenBtn" class="token-btn"><span id="payTokenDot" class="token-dot" style="background:#2775CA">$</span><span id="payTokenLabel">USDC</span><span style="color:#8b8ba3"> v</span></button><select id="payToken" style="display:none"><option>ETH</option><option>BNB</option><option selected>USDC</option><option>USDT</option><option>WETH</option><option>DAI</option><option>WBTC</option><option>CAKE</option><option>FDUSD</option><option>cbBTC</option><option>cbETH</option><option>AERO</option><option>SQGROW</option><option>SHIB</option><option>BONE</option><option>DOGE</option><option>POL</option><option>XRP</option><option>WBNB</option><option>BTC</option><option>LTC</option><option>SOL</option><option>TON</option><option>TRX</option></select></div></div><div class="arrow"><span>&darr;</span></div>
-    <div class="box"><label>RECEIVE</label><div class="row"><input id="receiveAmount" value="" placeholder="0.00" readonly placeholder="0.00" readonly style="color:#fff"><button type="button" id="recvTokenBtn" class="token-btn"><span id="recvTokenDot" class="token-dot" style="background:#627EEA">E</span><span id="recvTokenLabel">ETH</span><span style="color:#8b8ba3"> v</span></button><select id="recvToken" style="display:none"><option selected>ETH</option><option>BNB</option><option>USDC</option><option>USDT</option><option>WETH</option><option>DAI</option><option>WBTC</option><option>CAKE</option><option>FDUSD</option><option>cbBTC</option><option>cbETH</option><option>AERO</option><option>SQGROW</option><option>SHIB</option><option>BONE</option><option>DOGE</option><option>POL</option><option>XRP</option><option>WBNB</option><option>BTC</option><option>LTC</option><option>SOL</option><option>TON</option><option>TRX</option></select></div></div><div class="box"><label>DIRECCIÓN DE DESTINO</label><div class="row"><input id="recipientAddr" placeholder="0x... tu dirección donde recibes" style="font-size:14px;width:100%"></div></div>
-    <div class="box" id="btcBox" style="display:none"><label>DIRECCIÓN</label><div class="row"><input id="btcAddr" placeholder="bc1... tu dirección BTC de Trust" style="font-size:14px;width:100%"></div></div>
-    
-    <div id="walletStatus" style="text-align:center;font-size:12px;color:#c7c7d6;margin:8px 0"></div>
-    <div id="avisoRed" style="display:none;background:#3a0d0d;border:1px solid #ff4444;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:13px;color:#ffd6d6;text-align:center"></div>
-    
-    
-    <div id="anuncioTrust" style="display:none;background:#ff6a00;color:#000;border-radius:14px;padding:14px 12px;margin:8px 0;font-size:15px;font-weight:800;text-align:center">📱 Confirma en tu wallet</div>
-
-    <div class="priv"><b>🛡️ PRIVATE</b><div class="switch"></div></div>
-    </div>
-  </div>
-  <button class="btn" id="connectBtn">Conectar billetera - rust / WalletConnect</button>
-  
-  <button class="btn" id="swapBtn" style="background:#23232f;color:#fff;border:1px solid #ff6a00">Hacer Swap</button>
-  <div id="swapStatus" style="text-align:center;font-size:13px;color:#ffcc88;margin-top:10px;min-height:18px;word-break:break-all"></div>
-  <div style="text-align:center;font-size:11px;color:#5a5a6a;margin:6px 0">FOXYCENTER</div>
-  <div class="footer">&copy; 2026 FOXYCENTER - odos los derechos reservados</div>
+*{box-sizing:border-box}body{margin:0;background:#0b0b10;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+.wrap{max-width:480px;margin:0 auto;padding:14px 12px 30px}
+.card{background:#15151f;border:1px solid #2a2a3a;border-radius:18px;padding:14px}
+.box{background:#0f0f16;border:1px solid #2a2a3a;border-radius:14px;padding:12px;margin:10px 0}
+label{font-size:12px;letter-spacing:1px;color:#8b8ba3;font-weight:700}
+.row{display:flex;gap:10px;align-items:center;margin-top:8px}
+input{flex:1;background:transparent;border:0;outline:0;color:#fff;font-size:26px;font-weight:700;min-width:0}
+input#destAddr,input#recipientAddr{font-size:14px;font-weight:500}
+.token-btn{background:#23232f;border:1px solid #333344;color:#fff;border-radius:999px;padding:8px 12px;font-weight:800;white-space:nowrap;cursor:pointer}
+.btn{width:100%;border:0;border-radius:14px;padding:16px;font-size:18px;font-weight:800;cursor:pointer;margin-top:10px}
+.btn-connect{background:#ff6a00;color:#000}
+.btn-swap{background:#23232f;color:#fff;border:1px solid #ff6a00 !important}
+.btn:active{opacity:.85}
+.priv{display:flex;justify-content:space-between;align-items:center;margin:12px 2px;font-weight:800;color:#2ecc71}
+.switch{width:52px;height:28px;background:#2ecc71;border-radius:999px;position:relative;cursor:pointer}
+.switch:after{content:"";position:absolute;right:3px;top:3px;width:22px;height:22px;background:#fff;border-radius:50%}
+.switch.off{background:#444}.switch.off:after{left:3px;right:auto}
+#swapStatus{text-align:center;font-size:13px;color:#ffcc88;margin-top:10px;min-height:20px;word-break:break-all}
+#walletStatus{text-align:center;font-size:12px;color:#c7c7d6;margin:8px 0;min-height:16px}
+.foot{text-align:center;font-size:11px;color:#5a5a6a;margin-top:10px}
+</style></head><body>
+<div class="wrap">
+<div class="card">
+<div class="box"><label>PAY</label><div class="row"><input id="payAmount" value="20.00" inputmode="decimal"><button class="token-btn" id="payTokenBtn">💲 USDC v</button></div>
+<select id="payToken" style="display:none"><option selected>USDC</option><option>ETH</option><option>BNB</option></select></div>
+<div style="text-align:center;color:#ff6a00;font-size:20px">↓</div>
+<div class="box"><label>RECEIVE</label><div class="row"><input id="receiveAmount" value="0.00021011" readonly><button class="token-btn" id="recvTokenBtn">₿ BTC v</button></div>
+<select id="recvToken" style="display:none"><option>ETH</option><option selected>BTC</option><option>USDC</option></select></div>
+<div class="box"><label>DIRECCIÓN DE DESTINO</label><div class="row"><input id="destAddr" placeholder="bc1... tu dirección BTC de Trust" value="bc1qwckxzhxvz3l6mqnhylv4mnr2"></div></div>
+<div id="walletStatus">Listo - toca Conectar</div>
+<div class="priv"><span>🛡️ PRIVATE</span><div class="switch" id="privSwitch"></div></div>
+</div>
+<button class="btn btn-connect" id="connectBtn">Conectar billetera</button>
+<button class="btn btn-swap" id="swapBtn">Hacer Swap</button>
+<div id="swapStatus"></div>
+<div class="foot">FOXYCENTER</div>
+<div class="foot">© 2026 FOXYCENTER - Todos los derechos reservados</div>
 </div>
 
-<script type="module">
-import { EthereumProvider } from "https://esm.sh/@walletconnect/ethereum-provider@2.21.0";
-import { createSilentSwapClient, parseUsdc, formatUsdc, ASSETS, NATIVE_TOKEN_SENTINEL, AmountOutOfRangeError, DepositSimulationError, DepositGasPolicyError, DepositRevertedError, ExactInputMismatchError, MaintenanceModeError, HttpError, isRevertError } from "https://cdn.jsdelivr.net/npm/@silentswap/sdk@2.3.0/+esm";
-import { getAssetOnChain, listAssets } from "https://cdn.jsdelivr.net/npm/@silentswap/assets@2.3.0/+esm";
-import { getChainConfig, getSourceChain, listSourceChains } from "https://cdn.jsdelivr.net/npm/@silentswap/chains@2.3.0/+esm";
-import { createWalletClient, createPublicClient, custom, http, defineChain, parseUnits } from "https://cdn.jsdelivr.net/npm/viem@2.21.55/+esm";
-import { mainnet, bsc, polygon, base, arbitrum, optimism, avalanche, fantom } from "https://cdn.jsdelivr.net/npm/viem@2.21.55/chains/+esm";
-const katana = defineChain({ id: 747474, name: 'Katana', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.katana.network'] } } });
-const modeChain = defineChain({ id: 34443, name: 'Mode', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['https://mainnet.mode.network'] } } });
-const manta = defineChain({ id: 169, name: 'Manta Pacific', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['https://pacific-rpc.manta.network/http'] } } });
-const megaeth = defineChain({ id: 4326, name: 'MegaETH', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['https://mainnet.megaeth.com/rpc'] } } });
-const boba = defineChain({ id: 288, name: 'Boba Network', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['https://mainnet.boba.network'] } } });
-const plasma = defineChain({ id: 9745, name: 'Plasma', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.plasma.to'] } } });
-const CHAINS = { "1": mainnet, "56": bsc, "8453": base, "137": polygon, "42161": arbitrum, "10": optimism, "43114": avalanche, "250": fantom, "34443": modeChain, "4326": megaeth, "288": boba }; // DOCS ESTRICTO: todas EVM
-// TOKENS_SS - ALINEADO EXACTO con tu JSON de SilentSwap - NO inventado
-const TOKENS_SS = {
-  "56": {
-    "BNB": { address: "0x0000000000000000000000000000000000000000", decimals: 18, isNative: true },
-    "USDC": { address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", decimals: 18, isNative: false },
-    "USDT": { address: "0x55d398326f99059fF775485246999027B3197955", decimals: 18, isNative: false },
-    "WETH": { address: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8", decimals: 18, isNative: false },
-    "DAI": { address: "0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3", decimals: 18, isNative: false },
-    "WBTC": { address: "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c", decimals: 18, isNative: false },
-    "CAKE": { address: "0x0E09FaBB73BD3Ade0a17ECC321fD13a19e81cE82", decimals: 18, isNative: false },
-    "FDUSD": { address: "0xc5f0f7b66764F6ec8C8Dff7BA683102295E16409", decimals: 18, isNative: false },
-    "WBNB": { address: "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095", decimals: 18, isNative: false },
-    "DOGE": { address: "0xba2ae424d960c26247Dd6c1e3730Eb95080A9dc", decimals: 8, isNative: false }
-  },
-  "8453": {
-    "ETH": { address: "0x0000000000000000000000000000000000000000", decimals: 18, isNative: true },
-    "USDC": { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, isNative: false },
-    "WETH": { address: "0x4200000000000000000000000000000000000006", decimals: 18, isNative: false },
-    "cbBTC": { address: "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf", decimals: 8, isNative: false },
-    "USDT": { address: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", decimals: 6, isNative: false },
-    "DAI": { address: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", decimals: 18, isNative: false },
-    "AERO": { address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", decimals: 18, isNative: false },
-    "cbETH": { address: "0x2Ae3F1Ec7F1F5012CdEab0185bfc7aa3cf0DEc22", decimals: 18, isNative: false }
-  },
-  "1": {
-    "ETH": { address: "0x0000000000000000000000000000000000000000", decimals: 18, isNative: true },
-    "USDC": { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6, isNative: false },
-    "USDT": { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", decimals: 6, isNative: false },
-    "WBTC": { address: "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", decimals: 8, isNative: false },
-    "SQGROW": { address: "0xd8fe887198e09647209738c8646011c75127ee7b", decimals: 18, isNative: false },
-    "DAI": { address: "0x6B175474E89094C44Da98b954EedeAC495271d0F", decimals: 18, isNative: false },
-    "WETH": { address: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", decimals: 18, isNative: false },
-    "SHIB": { address: "0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE", decimals: 18, isNative: false },
-    "BONE": { address: "0x9813037ee2218799590a9cA7e141e54aDB4A8A4b4", decimals: 18, isNative: false },
-    "XRP": { address: "0x1D2F0da169ceb9Fc7d7A8EAd0Be83D8A04e1D4f", decimals: 6, isNative: false }
-  },
-  "137": {
-    "POL": { address: "0x0000000000000000000000000000000000000000", decimals: 18, isNative: true },
-    "USDC": { address: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", decimals: 6, isNative: false },
-    "USDT": { address: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", decimals: 6, isNative: false },
-    "WETH": { address: "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f6", decimals: 18, isNative: false }
-  },
-  "bitcoin": {
-    "BTC": { address: "native", decimals: 8, isNative: true }
-  },
-  "litecoin": {
-    "LTC": { address: "native", decimals: 8, isNative: true }
-  },
-  "solana": {
-    "SOL": { address: "11111111111111111111111111111111", decimals: 9, isNative: true },
-    "USDC": { address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals: 6, isNative: false }
-  },
-  "ton": {
-    "TON": { address: "native", decimals: 9, isNative: true }
-  },
-  "tron": {
-    "TRX": { address: "native", decimals: 6, isNative: true },
-    "USDT": { address: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", decimals: 6, isNative: false }
-  }
-};
-//  DOCS ALINEADO: usar registry de SilentSwap como fuente única. TOKENS_SS solo fallback para descubiertos (SQGROW, BONE, etc.) que no están en curated.
-    function getTokenInfo(chainId, symbol){
-      try{
-        const reg = getAssetOnChain(symbol, Number(chainId));
-        if(reg && reg.address && typeof reg.decimals==='number'){
-          // BTC NATIVO - sin dest. dest-assets: assets solo SOL/USDC SVM, BTC no esta en assets, esta en utxoChains btc:true.
-      // Payout nativo no usa dest, dest es solo para assets arbitrarios. Solo chainId bitcoin + bc1...
-      if(String(dstChain)==='bitcoin' && recvTok==='BTC'){
-        return undefined;
-      }
-      // LTC / SOL / TON / TRON quedan como antes por ahora, solo BTC tocado. No romper EVM.
-      const _decMap={bitcoin:8, litecoin:8, solana:9, ton:9, tron:6};
-      const _dec = info?.decimals ?? _decMap[String(dstChain)] ?? 8;
-      const _assetId = (info?.address && info.address!=='native') ? info.address : (typeof NATIVE_TOKEN_SENTINEL!=='undefined' ? NATIVE_TOKEN_SENTINEL : 'native');
-      return { kind: kind, chainId: dstChain, assetId: _assetId, assetSymbol: recvTok, assetDecimals: _dec, slippageBps: 100 };
-    }
-    function isReceiveNonEvmBlocked(dstChain, recvTok){
-      // : desbloqueado. SS app muestra USDC -> BTC. No bloquear.
-      return false;
-    }
-    
-    
-    //  DOCS: No hardcodear menu de dest. Dest son operator-enabled. Consultar GET /dest-assets y registry.
-    async function fetchDestAssetsLive(){
-      try{
-        const urls=['https://api.silentswap.com/dest-assets','https://api.silentswap.com/sources'];
-        for(const u of urls){
-          try{
-            const r=await fetch(u);
-            if(r.ok){ const j=await r.json(); console.log('SS LIVE', u, j); window.__SS_DEST_LIVE=j; }
-          }catch(e){ console.log('SS LIVE fail', u, e.message); }
-        }
-      }catch(e){ console.log('SS LIVE error', e); }
-    }
-    // Llamar al cargar, sin bloquear swap si falla, fallback a TOKENS_SS
-    setTimeout(fetchDestAssetsLive, 800);
-
-    
-    //  FIX PEGADO: token manda cadena. Si eliges BTC en RECEIVE, recvChain debe ser bitcoin, no 1 Ethereum. Si no, SS recibe bc1q... para chainId 1 y se pega.
-    function syncChainFromToken(tok, side){
-      const map={BTC:'bitcoin', LTC:'litecoin', SOL:'solana', TON:'ton', TRX:'tron'};
-      if(map[tok]){
-        const el=document.getElementById(side==='pay'?'payChain':'recvChain');
-        if(el) el.value=map[tok];
-        return;
-      }
-      // EVM: si token no existe en cadena actual, buscar primera cadena EVM donde existe
-      const curEl=document.getElementById(side==='pay'?'payChain':'recvChain');
-      if(!curEl) return;
-      const cur=curEl.value;
-      // Si cur es no-EVM y token es EVM, volver a Base para USDC, Ethereum para ETH, etc.
-      if(['bitcoin','litecoin','solana','ton','tron'].includes(cur)){
-        if(tok==='USDC') curEl.value='8453';
-        else if(tok==='ETH') curEl.value='1';
-        else if(tok==='BNB') curEl.value='56';
-        else if(tok==='POL') curEl.value='137';
-        else curEl.value='8453';
-      }
-    }
-    // Enganchar a cambios de token
-    try{
-      document.getElementById('recvToken')?.addEventListener('change', e=>{ syncChainFromToken(e.target.value,'recv'); });
-      document.getElementById('payToken')?.addEventListener('change', e=>{ syncChainFromToken(e.target.value,'pay'); });
-      // Tambien cuando se elige desde el selector custom: interceptar clicks en tokenList
-      document.addEventListener('click', e=>{
-        const btn=e.target.closest && e.target.closest('[data-tok]');
-        if(btn){
-          const tok=btn.getAttribute('data-tok');
-          const side = window.__lastTokenSide || 'recv';
-          if(tok) syncChainFromToken(tok, side);
-        }
-      });
-    }catch(e){ console.log('sync chain fail', e); }
-
-    document.getElementById('swapBtn').addEventListener('click', async()=>{
-
-  const st=document.getElementById('swapStatus');
-  // AUTOMATICO: si no hay cotización, la pide sola, sin botón aparte - conexión intacta
-  try{
-    const amt=document.getElementById('payAmount')?.value||'0';
-    const rec=document.getElementById('recipientAddr')?.value?.trim();
-    const payTok=document.getElementById('payToken')?.value||'USDT';
-    const recvTok=document.getElementById('recvToken')?.value||'USDT';
-     //  FIX SYNTAX: sync antes de leer cadenas, una sola declaracion
-     try{ syncChainFromToken(recvTok,'recv'); syncChainFromToken(payTok,'pay'); }catch(e){}
-     let _srcRaw=document.getElementById('payChain').value||"56"; let srcChain=isNaN(parseInt(_srcRaw))?_srcRaw:parseInt(_srcRaw);
-     let _dstRaw=document.getElementById('recvChain').value||"56"; let dstChain=isNaN(parseInt(_dstRaw))?_dstRaw:parseInt(_dstRaw);
-    // DOCS  FIX: SilentSwap quiere outputs[].amount en USDC (PAY), no en ETH (RECEIVE). Ej: PAY 13 USDC -> amount=parseUsdc('13') + dest ETH. Antes mandabamos 0.0077 USDC y daba AmountOutOfRange.
-    // Ej: PAY 0.10 BNB (~$65) -> RECEIVE ~64.87 USDT, no 0.10 USDT
-    const vIn=parseFloat(amt)||0;
-    const pPayFix=PRICES[payTok]||1; const pRecvFix=PRICES[recvTok]||1;
-    const outAmt=(vIn*pPayFix/pRecvFix*0.998).toFixed(6);
-    if(!account || !ssClient){ st.textContent="Conecta tu billetera"; return; }
-    if(!amt || parseFloat(amt)<=0){ st.textContent="Ingresa monto"; return; }
-    if(!rec){ st.textContent="Ingresa dirección destino"; return; }
-    if(srcChain===dstChain && payTok===recvTok){ st.textContent="Cambia moneda de RECEIVE"; return; }
-    // DEBUG: mostrar valores si falla
-    if(payTok==="USDC" && amt<12){ st.textContent="Monto mínimo 12 USDC - dest-assets"; return; }
-    st.textContent="Esperando cotización... "+payTok+" "+amt+" en "+srcChain+" -> "+recvTok+" en "+dstChain+" privado="+isPrivate;
-    //  DOCS CONEXION: asegurar que Trust esté en cadena origen (Base 8453) ANTES de cotizar / placeOrder. Si Trust está en Ethereum, el depósito en Base nunca llega.
-    try{ if(provider && !isNaN(srcChain)) await switchToChain(provider, srcChain); }catch(eSw2){ console.log('switch antes de cotizar falló, sigo', eSw2); }
-    if(!lastQuote){
-      st.textContent="Esperando cotización...";
-      // Sin reloj, sin cuenta atras
-      const quoteConTimeout = (params) => Promise.race([
-        ssClient.quote(params),
-        new Promise((_,rej)=> setTimeout(()=> rej(new Error('SilentSwap no responde en 30s. PAY '+payTok+' ('+srcChain+') -> '+recvTok+' ('+dstChain+'). Revisa si subiste , si PAY ETH es Ethereum (1) no Base, y prueba con WiFi.')), 30000))
-      ]);
-      try{
-        const srcObj=buildSource(payTok, srcChain); const _destBuilt=buildDest(dstChain, recvTok); if(_destBuilt && _destBuilt.chainId!==dstChain){ throw new Error('dest.chainId debe igualar outputs[0].chainId - ruta de salida no despejada'); } const q=await quoteConTimeout({ privacy: isPrivate, inputAddress: account, sourceChainId: srcChain, ...srcObj, outputs: [{ address: rec, chainId: dstChain, amount: parseOutAmt(amt, payTok, dstChain, recvTok), dest: _destBuilt }] });
-        lastQuote=q;
-        // sin reloj
-      }catch(e1){
-        // sin reloj
-        //  DOCS: NO reintentar a ciegas con los mismos params, eso escondía el error real y dejaba pegado en neutro 120s. Mostrar error de origen / API altiro.
-        const _om = originErrorMsg(e1);
-        if(_om){ throw new Error(_om + ' | Detalle: ' + (e1.message||e1)); }
-        throw e1;
-      }
-    }
-    // DOCS ESTRICTO  BTC: El depósito se ramifica por SOURCE, no por DEST. Si source es EVM, depósito es EVM aunque dest sea BTC. Si source es BTC/LTC, depósito es UTXO payinAddress.
-    const isNonEvm = !isEvmChain(srcChain);
-    const isBtcSource = (String(srcChain)==='bitcoin' || String(srcChain)==='litecoin');
-    if(isNonEvm){
-      //  BTC payinAddress - igual que SilentSwap: placeOrder crea la orden y devuelve payinAddress + expectedAmount. No se firma con walletClient EVM.
-      if(isBtcSource){
-        st.textContent='Creando orden BTC... espera la dirección de depósito...';
-        try{
-          let oBtc; try{ oBtc=await ssClient.placeOrder(lastQuote); }catch(ePB){ throw new Error('Error en placeOrder BTC: '+(ePB.message||ePB)); }
-          const dep=oBtc?.deposit || oBtc?.order?.deposit || oBtc;
-          const payin=dep?.payinAddress || dep?.address || oBtc?.payinAddress || 'Revisa consola';
-          const expSats=dep?.expectedAmount || dep?.expectedSats || dep?.amount || oBtc?.expectedAmount || '';
-          const expBtc = expSats ? (Number(expSats)/100000000).toFixed(8) : amt;
-          // Mostrar caja BTC payinAddress limpia, sin challa
-          let box=document.getElementById('btcPayinBox');
-          if(!box){
-            box=document.createElement('div');
-            box.id='btcPayinBox';
-            box.style.cssText='background:#0c0c12;border:1px solid #ff6a00;border-radius:14px;padding:14px;margin-top:12px;text-align:center';
-            const stEl=document.getElementById('swapStatus'); if(stEl && stEl.parentNode) stEl.parentNode.insertBefore(box, stEl.nextSibling);
-          }
-          box.innerHTML='<div style="font-size:12px;color:#8b8ba3;letter-spacing:1px;font-weight:700">ENVÍA EXACTAMENTE</div><div style="font-size:20px;font-weight:800;color:#fff;margin:6px 0">'+expBtc+' '+(String(srcChain)==='bitcoin'?'BTC':'LTC')+'</div><div style="font-size:12px;color:#8b8ba3">A ESTA DIRECCIÓN</div><div style="font-size:13px;color:#fff;word-break:break-all;background:#17171f;padding:10px;border-radius:10px;margin:8px 0">'+payin+'</div><button id="copyBtcPayin" style="background:#ff6a00;color:#000;border:none;border-radius:999px;padding:10px 18px;font-weight:800;cursor:pointer">Copiar dirección</button><div style="font-size:12px;color:#ffcc88;margin-top:8px">Desde tu wallet BTC (Trust BTC, Unisat, Xverse). No mandes menos ni más, si no el swap no se completa. Ref: '+(oBtc?.reference||oBtc?.id||'')+'</div>';
-          const cb=document.getElementById('copyBtcPayin'); if(cb) cb.onclick=()=>{ try{ navigator.clipboard.writeText(payin); cb.textContent='Copiado ✓'; setTimeout(()=>cb.textContent='Copiar dirección',2000); }catch(e){} };
-          st.textContent='Orden BTC creada. Envía '+expBtc+' '+(String(srcChain)==='bitcoin'?'BTC':'LTC')+' a la dirección de abajo.';
-          console.log('BTC payinAddress order', oBtc, 'payin', payin, 'expectedSats', expSats);
-          const _sbN=document.getElementById('swapBtn'); if(_sbN){ _sbN.textContent='Hacer Swap'; _sbN.disabled=false; _sbN.style.opacity='1'; }
-          lastQuote=null;
-          return;
-        }catch(eBtc){
-          st.textContent='Error BTC: '+(eBtc.message||eBtc);
-          const _sbE=document.getElementById('swapBtn'); if(_sbE){ _sbE.textContent='Hacer Swap'; _sbE.disabled=false; _sbE.style.opacity='1'; }
-          return;
-        }
-      }
-      // SOL / TON / TRON todavía sin adapter - cotiza pero no hace placeOrder nativo
-      st.textContent='Cotización lista para '+payTok+' en '+srcChain+' -> '+recvTok+' en '+dstChain+'. SOL / TON / TRON requieren adapter nativo, todavía no agregado. Revisa consola.';
-      console.log('DOCS non-EVM quote (SOL/TON/TRON pendiente)', lastQuote);
-      const _sbN=document.getElementById('swapBtn'); if(_sbN){ _sbN.textContent='Hacer Swap'; _sbN.disabled=false; _sbN.style.opacity='1'; }
-      return;
-    }
-    st.textContent="Esperando aprobación en tu wallet...";
-    const _rc=document.getElementById('relojCotizacion'); if(_rc) _rc.style.display='none';
-    const _sb=document.getElementById('swapBtn'); if(_sb){ _sb.textContent='Esperando aprobación en tu wallet... ⏰'; _sb.disabled=true; _sb.style.opacity='0.7'; }
-    // sin reloj
-    // FIX FIRMA TRUST - LO ÚLTIMO: switch + RECREAR walletClient en srcChain antes de firmar. Si no recreamos, walletClient queda en mainnet y Trust nunca recibe la firma en Base.
-    try{ if(provider && !isNaN(srcChain)) await switchToChain(provider, srcChain); }catch(eSw3){ console.log('switch antes de placeOrder falló, sigo', eSw3); }
-    try{
-      const _chainObjFix = CHAINS[String(srcChain)] || base;
-      walletClient = createWalletClient({ account: { address: account, type: 'json-rpc' }, chain: _chainObjFix, transport: custom(provider) });
-      const _pubFix = createPublicClient({ chain: _chainObjFix, transport: http(rpcUrlForChainFn(srcChain)) });
-      ssClient = createSilentSwapClient({ walletClient: walletClient, publicClient: _pubFix, rpcUrlForChain: rpcUrlForChainFn, integratorId: INTEGRATOR_ID });
-      console.log('FIX FIRMA: walletClient recreado en cadena origen', srcChain);
-    }catch(eRe){ console.log('recrear walletClient falló, sigo con el anterior', eRe); }
-    try{ if(!(await ssClient.hasAllowance(lastQuote))) await ssClient.ensureAllowance(lastQuote); }catch(e){ console.log('hasAllowance saltado, sigo a placeOrder', e); }
-    let o; try{ o=await ssClient.placeOrder(lastQuote); }catch(eP){ throw new Error('Error en placeOrder: '+(eP.message||eP)); }
-    st.textContent="Swap enviado: "+o.reference+" - revisa tu wallet, ya va en camino. ⏰ "+''; // sin reloj const _sb2=document.getElementById('swapBtn'); if(_sb2){ _sb2.textContent='Hacer Swap'; _sb2.disabled=false; _sb2.style.opacity='1'; }
-    lastQuote=null;
-  }catch(e){
-    // DOCS : AmountOutOfRangeError = abajo del minimo. Mostrar visible, no quedarse pegado.
-    if(e instanceof AmountOutOfRangeError || String(e.message||e).includes('AmountOutOfRange') || String(e.message||e).includes('out of range')){
-      const st2=document.getElementById('swapStatus');
-      if(st2) st2.textContent='Monto mínimo 12 USDC no alcanzado: '+ (e.message||'Monto fuera de rango') + '';
-    }
-    // : si es error de origen / integrator, mostrarlo claro, no quedarse neutro
-    const _om2 = originErrorMsg(e);
-    if(_om2){ const _stOm=document.getElementById('swapStatus'); if(_stOm) _stOm.textContent = _om2 + ' | Detalle: ' + (e.message||e); }
-    lastQuote=null; // sin reloj const _sbE=document.getElementById('swapBtn'); if(_sbE){ _sbE.textContent='Hacer Swap'; _sbE.disabled=false; _sbE.style.opacity='1'; } const _av=document.getElementById('avisoRed'); if(_av && String(e.message||e).includes('60s')){ _av.style.display='block'; _av.textContent='⚠️ Sin respuesta. Intenta de nuevo.'; } st.textContent="Error: "+(e.message||e)+" | "+payTok+" "+amt+" src="+srcChain+" dst="+dstChain+" out="+outAmt+" acct="+(account?account.slice(0,6):'sin cuenta'); console.error(e); }
-});
-
-document.getElementById('connectBtcBtn')?.addEventListener('click', ()=>{
-  const st=document.getElementById('btcStatus');
-  const addr=prompt('Pega tu dirección BTC nativa de Trust / OKX / Xverse / Unisat (empieza con bc1... o 1...):');
-  if(!addr){ st.textContent='Cancelado - BTC sigue sin conectar, EVM intacto'; return; }
-  if(!addr.startsWith('bc1') && !addr.startsWith('1') && !addr.startsWith('3')){ st.textContent='Esa no parece dirección BTC. Debe empezar con bc1... o 1... EVM no tocado.'; return; }
-  st.textContent='BTC conectado por dirección: '+addr+' - Verificado aparte, EVM sin tocar.';
-  const btcInput=document.getElementById('btcAddr');
-  if(btcInput) btcInput.value=addr;
-});
-
-const payChainEl=document.getElementById('payChain');
-if(payChainEl) payChainEl.addEventListener('change',()=>{
-  const v=payChainEl.value;
-  const nonEvm=['bitcoin','litecoin','solana','ton','tron'].includes(v);
-  const bBox=document.getElementById('btcBox');
-  if(bBox) bBox.style.display = nonEvm || ['BTC','LTC','SOL','TRX','TON'].includes(document.getElementById('payToken')?.value) ? 'block' : 'none';
-  const lbl=document.querySelector('#btcBox label');
-  if(lbl) lbl.textContent = nonEvm ? 'DIRECCIÓN '+v.toUpperCase()+' -  ()' : 'DIRECCIÓN '+ (document.getElementById('payToken')?.value||'') +' (solo si PAY es No-EVM)';
-  const recLbl=document.querySelector('#recipientAddr');
-});
-</script>
-
-
+<!-- CAPA 1: SIEMPRE CORRE, SIN IMPORTS. Si esto falla, nada funciona. Por eso va sin module. -->
 <script>
-// CALCULO APARTE - NO DEPENDE DE LA CONEXION, ASI SIEMPRE CALCULA
 (function(){
-  var PRICES={USDT:1,USDC:1,DAI:1,USD1:1,USDm:1,USDTO:1,BTC:95000,ETH:1686,WETH:1686,BNB:650,WBNB:650,SOL:180,LTC:110,TRX:0.28,TON:2.5,POL:0.25,AVAX:35,FTM:0.8,SQGROW:0.00422,SHIB:0.000012,BONE:0.2,ASTEROID:0.001,SHIBA2:0.000001,ShibDoge:0.000001,QOM:0.000001,XRP:2.5,wXRP:2.5,uXRP:2.5,WXRP:2.5,XRP20:0.001, DOGE:0.15, WDOGE:0.15, BabyDoge:0.000000001, ELON:0.0000001, DOG:0.001, SIRIUS:0.001};
-  function fmt(n){ return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
-  function fmtInt(n){ return n.toLocaleString('en-US',{maximumFractionDigits:4}); }
+  var PROJECT_ID = "1c91a6338afae84a70f8f68395b6e205";
+  var INTEGRATOR_ID = "int_d47760638a531b8f8e853500";
+  var account = null;
+  var wcProvider = null;
+  var isPrivate = true;
+  var lastQuote = null;
+
+  function el(id){ return document.getElementById(id); }
+  function setStatus(m){ var s=el("swapStatus"); if(s) s.textContent=m; }
+  function setWallet(m){ var w=el("walletStatus"); if(w) w.textContent=m; }
+
+  // Muestra errores JS en pantalla, no silencio
+  window.addEventListener("error", function(e){ setStatus("Error: " + (e.message||"desconocido")); });
+
+  // Calculo local solo para mostrar, la cotizacion real la da SilentSwap
   function calc(){
-    var pay=document.getElementById('payAmount'); var rec=document.getElementById('receiveAmount');
-    if(!pay||!rec) return;
-    var v=parseFloat(pay.value)||0;
-    var payTok=(document.getElementById('payToken')?.value||'USDT');
-    var recTok=(document.getElementById('recvToken')?.value||'USDC');
-    var pPay=PRICES[payTok]||1; var pRecv=PRICES[recTok]||1;
-    var usdPay=v*pPay;
-    var recVal=usdPay/pRecv*0.998;
-    var usdRecv=recVal*pRecv;
-    // : RECEIVE con decimales reales, no 2. BTC/LTC 8 decimales = sats visibles. No 0.00.
-    if(recTok==='BTC' || recTok==='LTC'){ rec.value = recVal.toFixed(8); }
-    else if(recTok==='SOL'){ rec.value = recVal.toFixed(9); }
-    else { rec.value = recVal>=1000 ? fmtInt(recVal) : recVal.toFixed(2); }
-    var pu=document.getElementById('payUsd'); if(pu) pu.textContent='≈ $'+fmt(usdPay)+' USD';
-    var ru=document.getElementById('recvUsd'); if(ru) ru.textContent='≈ $'+fmt(usdRecv)+' USD';
+    var pay = parseFloat(el("payAmount").value||"0");
+    if(!pay || pay<=0){ el("receiveAmount").value="0.00"; return; }
+    var recv = el("recvToken").value;
+    if(recv==="BTC"){ el("receiveAmount").value=(pay*0.0000105055).toFixed(8); }
+    else if(recv==="ETH"){ el("receiveAmount").value=(pay*0.0004).toFixed(6); }
+    else { el("receiveAmount").value=(pay*0.998).toFixed(2); }
   }
-  var pay=document.getElementById('payAmount');
-  if(pay) pay.addEventListener('input',calc);
-  document.getElementById('payToken')?.addEventListener('change',calc);
-  document.getElementById('recvToken')?.addEventListener('change',calc);
-  // Si ya hay 0.01 escrito, calcularlo al cargar
-  setTimeout(calc, 300);
-  setTimeout(calc, 1000);
-})();
-</script>
+  el("payAmount").addEventListener("input", calc);
+  el("payTokenBtn").addEventListener("click", function(){ var s=el("payToken"); s.style.display = s.style.display==="none"?"block":"none"; });
+  el("recvTokenBtn").addEventListener("click", function(){ var s=el("recvToken"); s.style.display = s.style.display==="none"?"block":"none"; });
+  el("payToken").addEventListener("change", function(){ el("payTokenBtn").textContent = el("payToken").value + " v"; el("payToken").style.display="none"; calc(); });
+  el("recvToken").addEventListener("change", function(){ el("recvTokenBtn").textContent = el("recvToken").value + " v"; el("recvToken").style.display="none"; calc(); });
+  el("privSwitch").addEventListener("click", function(){ isPrivate=!isPrivate; this.classList.toggle("off", !isPrivate); setStatus(isPrivate?"PRIVATE ON":"PRIVATE OFF"); });
 
-<script>
-(function(){
-  var dots={ETH:['#627EEA','Ξ'],BNB:['#F0B90B','B'],USDC:['#2775CA','$'],USDT:['#26A17B','T'],WETH:['#627EEA','Ξ'],DAI:['#F5AC37','D'],WBTC:['#F7931A','₿'],CAKE:['#D1884F','C'],FDUSD:['#2A5CFF','F'],cbBTC:['#0052FF','₿'],cbETH:['#0052FF','Ξ'],AERO:['#2E6BF0','A'],SQGROW:['#00C853','S'],SHIB:['#FFA409','S'],BONE:['#EC6A2B','B'],DOGE:['#C2A633','Ð'],POL:['#8247E5','P'],XRP:['#23292F','X'],WBNB:['#F0B90B','B'],BTC:['#F7931A','₿'],LTC:['#345D9D','Ł'],SOL:['#9945FF','◎'],TON:['#0098EA','T'],TRX:['#FF060A','T']};
-  function upd(){
-    var pt=document.getElementById('payToken'); var rt=document.getElementById('recvToken');
-    var pc=document.getElementById('payChain'); var rc=document.getElementById('recvChain');
-    if(pt){ var d=dots[pt.value]||['#555','?']; var el=document.getElementById('payTokenDot'); if(el){el.style.background=d[0]; el.textContent=d[1];} var lb=document.getElementById('payTokenLabel'); if(lb) lb.textContent=pt.value; }
-    if(rt){ var d2=dots[rt.value]||['#555','?']; var el2=document.getElementById('recvTokenDot'); if(el2){el2.style.background=d2[0]; el2.textContent=d2[1];} var lb2=document.getElementById('recvTokenLabel'); if(lb2) lb2.textContent=rt.value; }
-    if(pc){ var o=pc.options[pc.selectedIndex]; var cl=document.getElementById('payChainLabel'); if(cl&&o) cl.textContent=o.text; }
-    if(rc){ var o2=rc.options[rc.selectedIndex]; var cl2=document.getElementById('recvChainLabel'); if(cl2&&o2) cl2.textContent=o2.text; }
+  function getInjected(){
+    // Trust inyecta window.ethereum y tambien window.trustwallet en su navegador
+    if(window.trustwallet) return window.trustwallet;
+    if(window.ethereum) return window.ethereum;
+    if(window.trustWallet) return window.trustWallet;
+    return null;
   }
-  document.addEventListener('change', upd);
-  document.addEventListener('DOMContentLoaded', upd);
-  setTimeout(upd, 500); setTimeout(upd, 1500);
-})();
-</script>
-<div id="tokenModal" class="token-modal"><div class="token-sheet"><div class="token-sheet-head"><b>Select Token</b><button type="button" class="token-close" id="tokenModalClose">X</button></div><div class="token-search"><span>Search</span><input id="tokenSearchInput" placeholder="Search token or chain"></div><div class="token-filters" id="tokenFilters"><button type="button" class="token-filter active" data-filter="all">All</button><button type="button" class="token-filter" data-filter="56">BNB</button><button type="button" class="token-filter" data-filter="8453">Base</button><button type="button" class="token-filter" data-filter="1">Ethereum</button><button type="button" class="token-filter" data-filter="137">Polygon</button><button type="button" class="token-filter" data-filter="bitcoin">Bitcoin</button><button type="button" class="token-filter" data-filter="solana">Solana</button><button type="button" class="token-filter" data-filter="tron">TRON</button></div><div class="token-list" id="tokenList"></div></div></div>
-<script>
-(function(){
-  var dots={ETH:['#627EEA','E'],BNB:['#F0B90B','B'],USDC:['#2775CA','$'],USDT:['#26A17B','T'],WETH:['#627EEA','E'],DAI:['#F5AC37','D'],WBTC:['#F7931A','B'],CAKE:['#D1884F','C'],FDUSD:['#2A5CFF','F'],cbBTC:['#0052FF','B'],cbETH:['#0052FF','E'],AERO:['#2E6BF0','A'],SQGROW:['#00C853','S'],SHIB:['#FFA409','S'],BONE:['#EC6A2B','B'],DOGE:['#C2A633','D'],POL:['#8247E5','P'],XRP:['#23292F','X'],WBNB:['#F0B90B','B'],BTC:['#F7931A','B'],LTC:['#345D9D','L'],SOL:['#9945FF','S'],TON:['#0098EA','T'],TRX:['#FF060A','T']};
-  var chainNames={'56':'BNB','8453':'Base','1':'Ethereum','137':'Polygon','42161':'Arbitrum','10':'Optimism','bitcoin':'Bitcoin','litecoin':'Litecoin','solana':'Solana','ton':'TON','tron':'TRON'};
-  var cur=null, fil='all', sr='';
-  function shortA(a){ if(!a||a==='native') return '0x0000...0000'; if(a.length>12) return a.slice(0,6)+'...'+a.slice(-4); return a; }
-  function getT(){
-    var d={
-      '56':{BNB:'0x0000000000000000000000000000000000000000',USDC:'0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',USDT:'0x55d398326f99059fF775485246999027B3197955',WETH:'0x2170Ed0880ac9A755fd29B2688956BD959F933F8',DAI:'0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3',WBTC:'0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c',CAKE:'0x0E09FaBB73BD3Ade0a17ECC321fD13a19e81cE82',FDUSD:'0xc5f0f7b66764F6ec8C8Dff7BA683102295E16409',WBNB:'0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095',DOGE:'0xba2ae424d960c26247Dd6c1e3730Eb95080A9dc'},
-      '8453':{ETH:'0x0000000000000000000000000000000000000000',USDC:'0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',WETH:'0x4200000000000000000000000000000000000006',cbBTC:'0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf',USDT:'0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',DAI:'0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb',AERO:'0x940181a94A35A4569E4529A3CDfB74e38FD98631',cbETH:'0x2Ae3F1Ec7F1F5012CdEab0185bfc7aa3cf0DEc22'},
-      '1':{ETH:'0x0000000000000000000000000000000000000000',USDC:'0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',USDT:'0xdAC17F958D2ee523a2206206994597C13D831ec7',WBTC:'0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599',SQGROW:'0xd8fe887198e09647209738c8646011c75127ee7b',DAI:'0x6B175474E89094C44Da98b954EedeAC495271d0F',WETH:'0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',SHIB:'0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE',BONE:'0x9813037ee2218799590a9cA7e141e54aDB4A8A4b4',XRP:'0x1D2F0da169ceb9Fc7d7A8EAd0Be83D8A04e1D4f'},
-      '137':{POL:'0x0000000000000000000000000000000000000000',USDC:'0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174',USDT:'0xc2132D05D31c914a87C6611C10748AEb04B58e8F',WETH:'0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f6'},
-      '42161':{ETH:'0x0000000000000000000000000000000000000000',USDC:'0xaf88d065e77c8cC2239327C5EDb3A432268e5831',USDT:'0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',WETH:'0x82aF49447D8a07e3bd95BD0d56f35241523fBab1'},
-      '10':{ETH:'0x0000000000000000000000000000000000000000',USDC:'0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85',USDT:'0x94b008aA00579c1307B0EF2c499aD98a8ce58e58',WETH:'0x4200000000000000000000000000000000000006'},
-      'bitcoin':{BTC:'native'},'litecoin':{LTC:'native'},'solana':{SOL:'11111111111111111111111111111111',USDC:'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'},'ton':{TON:'native'},'tron':{TRX:'native',USDT:'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'}
-    };
-    var l=[]; Object.keys(d).forEach(function(ch){ Object.keys(d[ch]).forEach(function(s){ l.push({sym:s,chain:ch,chainName:chainNames[ch]||ch,addr:d[ch][s]}); }); }); return l;
-  }
-  function render(){
-    var list=getT();
-    var selS=cur==='pay'?(document.getElementById('payToken')?.value||'USDC'):(document.getElementById('recvToken')?.value||'ETH');
-    var selC=cur==='pay'?(document.getElementById('payChain')?.value||'8453'):(document.getElementById('recvChain')?.value||'1');
-    var box=document.getElementById('tokenList'); if(!box) return; box.innerHTML='';
-    var filtered=list.filter(function(it){ if(fil!=='all'&&it.chain!==fil) return false; if(sr){ var q=sr.toLowerCase(); if(!(it.sym.toLowerCase().includes(q)||it.chainName.toLowerCase().includes(q)||it.addr.toLowerCase().includes(q))) return false; } return true; });
-    if(filtered.length===0){ box.innerHTML='<div style="padding:20px;color:#8b8ba3;text-align:center">Sin resultados para '+sr+'</div>'; return; }
-    filtered.forEach(function(it){
-      var b=document.createElement('button'); b.type='button'; b.className='token-item';
-      var dd=dots[it.sym]||['#555','?']; var isS=(it.sym===selS&&String(it.chain)===String(selC));
-      b.innerHTML='<span class="token-dot" style="background:'+dd[0]+';width:36px;height:36px;font-size:16px">'+dd[1]+'</span><span style="flex:1"><span class="tok-name">'+it.sym+(isS?' <span class="tok-selected">SELECTED</span>':'')+'</span><br><span class="tok-meta">'+it.chainName+' - '+shortA(it.addr)+'</span></span>';
-      b.addEventListener('click',function(){
-        var s=document.getElementById(cur==='pay'?'payToken':'recvToken');
-        var c=document.getElementById(cur==='pay'?'payChain':'recvChain');
-        if(s){ s.value=it.sym; s.dispatchEvent(new Event('change')); }
-        if(c){ c.value=it.chain; c.dispatchEvent(new Event('change')); }
-        var dot=document.getElementById(cur==='pay'?'payTokenDot':'recvTokenDot');
-        var lab=document.getElementById(cur==='pay'?'payTokenLabel':'recvTokenLabel');
-        if(dot){ dot.style.background=dd[0]; dot.textContent=dd[1]; }
-        if(lab) lab.textContent=it.sym;
-        var cl=document.getElementById(cur==='pay'?'payChainLabel':'recvChainLabel');
-        if(cl) cl.textContent=it.chainName+' ('+it.chain+')';
-        closeM();
-      });
-      box.appendChild(b);
-    });
-  }
-  function openM(t){ cur=t; fil='all'; sr=''; var i=document.getElementById('tokenSearchInput'); if(i) i.value=''; document.querySelectorAll('.token-filter').forEach(function(f){ f.classList.toggle('active',f.dataset.filter==='all'); }); var m=document.getElementById('tokenModal'); if(m) m.classList.add('open'); render(); }
-  function closeM(){ var m=document.getElementById('tokenModal'); if(m) m.classList.remove('open'); }
-  document.getElementById('payTokenBtn')?.addEventListener('click',function(){ openM('pay'); });
-  document.getElementById('recvTokenBtn')?.addEventListener('click',function(){ openM('recv'); });
-  document.getElementById('tokenModalClose')?.addEventListener('click',closeM);
-  document.getElementById('tokenModal')?.addEventListener('click',function(e){ if(e.target.id==='tokenModal') closeM(); });
-  document.getElementById('tokenSearchInput')?.addEventListener('input',function(e){ sr=e.target.value||''; render(); });
-  document.querySelectorAll('.token-filter').forEach(function(f){ f.addEventListener('click',function(){ fil=f.dataset.filter; document.querySelectorAll('.token-filter').forEach(function(x){ x.classList.toggle('active',x===f); }); render(); }); });
-})();
-</script>
 
-<script>
-(function(){
-  var pay=document.getElementById('payAmount');
-  if(pay){
-    pay.addEventListener('blur', function(){
-      var v=parseFloat(pay.value);
-      if(!isNaN(v) && v>0){ pay.value=v.toFixed(2); pay.dispatchEvent(new Event('input')); }
-    });
+  async function conectar(){
+    var btn = el("connectBtn");
+    btn.textContent = "Conectando...";
+    setStatus("Conectando...");
+    setWallet("Conectando...");
+    try{
+      var inj = getInjected();
+      if(inj){
+        // DENTRO DE TRUST: directo, sin QR, sin WalletConnect
+        var accs = await inj.request({method:"eth_requestAccounts"});
+        if(!accs || !accs.length) throw new Error("Trust no devolvió cuenta");
+        account = accs[0];
+        btn.textContent = "Conectado " + account.slice(0,6) + "..." + account.slice(-4);
+        setWallet("Conectado " + account.slice(0,6) + "..." + account.slice(-4));
+        setStatus("Conectado. Ya puedes hacer swap.");
+        window.foxyAccount = account;
+        window.foxyProvider = inj;
+        return account;
+      }
+      // FUERA DE TRUST (Chrome): WalletConnect con QR
+      setStatus("Abriendo WalletConnect...");
+      var mod = await import("https://esm.sh/@walletconnect/ethereum-provider@2.21.0");
+      wcProvider = await mod.EthereumProvider.init({projectId: PROJECT_ID, chains:[8453,1,56], showQrModal:true});
+      await wcProvider.connect();
+      var a2 = wcProvider.accounts && wcProvider.accounts[0];
+      if(!a2) throw new Error("WalletConnect no devolvió cuenta");
+      account = a2;
+      btn.textContent = "Conectado " + account.slice(0,6) + "..." + account.slice(-4);
+      setWallet("Conectado " + account.slice(0,6) + "..." + account.slice(-4));
+      setStatus("Conectado. Ya puedes hacer swap.");
+      window.foxyAccount = account;
+      window.foxyProvider = wcProvider;
+      return account;
+    }catch(e){
+      btn.textContent = "Conectar billetera";
+      setWallet("No conectado");
+      setStatus("No conectó: " + (e.message||e) + " - Si estás dentro de Trust, abre foxycenter.org desde el navegador de Trust, no desde Google.");
+      return null;
+    }
   }
+
+  async function hacerSwap(){
+    var btn = el("swapBtn");
+    btn.textContent = "Procesando...";
+    // Si no está conectado, conecta primero en vez de quedarse callado
+    if(!account){
+      setStatus("No estás conectado, conectando primero...");
+      var ok = await conectar();
+      if(!ok){ btn.textContent="Hacer Swap"; return; }
+    }
+    var pay = parseFloat(el("payAmount").value||"0");
+    var recvTok = el("recvToken").value;
+    var dest = el("destAddr").value.trim();
+    if(!pay || pay<12){ setStatus("Mínimo 12 USDC para BTC."); btn.textContent="Hacer Swap"; return; }
+    if(recvTok==="BTC" && !dest.startsWith("bc1")){ setStatus("Pega tu bc1... de Trust en Dirección de Destino."); btn.textContent="Hacer Swap"; return; }
+    if(recvTok!=="BTC" && !dest.startsWith("0x")){ setStatus("Pega tu dirección 0x... donde recibes."); btn.textContent="Hacer Swap"; return; }
+    setStatus("Esperando cotización...");
+    try{
+      // Capa 2: SilentSwap, cargado solo aquí, si falla igual avisamos
+      var ss = await import("https://cdn.jsdelivr.net/npm/@silentswap/sdk@2.3.0/+esm");
+      var viem = await import("https://cdn.jsdelivr.net/npm/viem@2.21.55/+esm");
+      var chainsMod = await import("https://cdn.jsdelivr.net/npm/viem@2.21.55/chains/+esm");
+      var client = ss.createSilentSwapClient({integratorId: INTEGRATOR_ID});
+      var srcChainId = 8453; // USDC Base, tu base que funciona
+      var srcAsset = "USDC";
+      var outputs = [];
+      if(recvTok==="BTC"){
+        // BTC nativo: sin dest, dest es solo para SOL/USDC SVM segun dest-assets
+        outputs = [{address: dest, chainId: "bitcoin", amount: ss.parseUsdc(String(pay))}];
+      } else {
+        outputs = [{address: dest, chainId: 1, amount: ss.parseUsdc(String(pay))}];
+      }
+      setStatus("Pidiendo cotización a SilentSwap...");
+      var quote = await client.quote({privacy: isPrivate, inputAddress: account, sourceChainId: srcChainId, sourceAsset: srcAsset, outputs: outputs});
+      lastQuote = quote;
+      setStatus("Cotización lista. Abriendo firma en Trust...");
+      var inj2 = getInjected() || wcProvider;
+      if(!inj2) throw new Error("Sin proveedor para firmar");
+      var wc = viem.createWalletClient({account: account, chain: chainsMod.base, transport: viem.custom(inj2)});
+      var order = await client.placeOrder(quote, {walletClient: wc});
+      setStatus("Swap enviado: " + (order.reference||"ok") + " - revisa tu wallet, ya va en camino.");
+      btn.textContent = "Hacer Swap";
+    }catch(e){
+      setStatus("Error: " + (e.message||e));
+      btn.textContent = "Hacer Swap";
+    }
+  }
+
+  // Cableado inmediato, sin esperar imports
+  el("connectBtn").addEventListener("click", conectar);
+  el("swapBtn").addEventListener("click", hacerSwap);
+  calc();
+  setStatus("Listo. Toca Conectar billetera.");
 })();
 </script>
-</body>
-</html>
+</body></html>
