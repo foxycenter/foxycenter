@@ -1,19 +1,29 @@
-# foxyswap
+# FoxySwap
 
-Proyecto React simple para FoxySwap (apéndice de SilentSwap para Latinoamérica).
+Swap de criptomonedas de FoxyCenter, integrado con SilentSwap para Latinoamérica.
 
-## Código de integración
-`int_d47760638a531b8f8e853500`
+Hecho con React + Vite y publicado en **Netlify**.
 
-## Cómo usarlo
+## Estado
 
-1. Sube esta carpeta a un repositorio de GitHub.
-2. En Cloudflare Pages conecta el repositorio.
-3. Configura:
-   - Build command: `npm run build`
-   - Output directory: `dist`
+En construcción: hoy el sitio muestra una página de "Pronto estará disponible".
+
+## Publicación (Netlify)
+
+La configuración del build está en `netlify.toml`:
+
+- Build command: `npm run build`
+- Carpeta publicada: `dist`
+
+Cada cambio que se sube a la rama `main` se publica solo en Netlify.
+
+## Configuración privada
+
+Los datos privados (por ejemplo, el código de integración con SilentSwap) **no se guardan en este repositorio**.
+Se configuran como variables de entorno en Netlify, en *Site configuration → Environment variables*.
 
 ## Desarrollo local
+
 ```bash
 npm install
 npm run dev

@@ -1,0 +1,17 @@
+# Dependencias
+node_modules/
+
+# Build de Vite
+dist/
+
+# Variables secretas (nunca subir)
+.env
+.env.*
+!.env.example
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
