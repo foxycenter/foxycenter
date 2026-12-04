@@ -16,7 +16,12 @@ export const BTC_PICKER_CHAIN_ID = -1
 // Identificador que usa la ruta de destino de Bitcoin (Relay).
 export const BTC_DEST_CHAIN_ID = 8253038
 
-const evmSources = listSourceChains().filter((c) => c.kind === 'evm')
+// Cadenas que la API rechaza con unsupported_source_chain: se ocultan del selector.
+const HIDDEN_SOURCE_CHAIN_IDS = new Set([666666666]) // Degen
+
+const evmSources = listSourceChains().filter(
+  (c) => c.kind === 'evm' && !HIDDEN_SOURCE_CHAIN_IDS.has(Number(c.chainId)),
+)
 
 export const EVM_SOURCE_CHAINS = evmSources.map((c) => ({
   id: c.chainId,
