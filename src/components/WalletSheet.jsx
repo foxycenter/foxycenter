@@ -1,6 +1,9 @@
 import { useMemo } from 'react'
 import { useConnect, useConnectors } from 'wagmi'
 import { WALLETCONNECT_PROJECT_ID } from '../wagmi.js'
+import { KNOWN_WALLETS, appUrl, matchConnector } from '../lib/wallets.js'
+
+export { appUrl }
 
 export function isMobileBrowser() {
   if (typeof navigator === 'undefined') return false
@@ -11,92 +14,9 @@ export function hasInjectedProvider() {
   return typeof window !== 'undefined' && Boolean(window.ethereum)
 }
 
-// En previews usamos el origen actual para que la billetera abra esta misma página.
-export function appUrl() {
-  if (typeof window === 'undefined') return 'https://foxycenter.org'
-  const host = window.location.hostname
-  if (host === 'foxycenter.org' || host === 'www.foxycenter.org') return 'https://foxycenter.org'
-  return `${window.location.origin}${window.location.pathname.replace(/\/$/, '') || ''}`
-}
-
-export function metamaskDeepLink(url = appUrl()) {
-  return `https://metamask.app.link/dapp/${String(url).replace(/^https?:\/\//, '')}`
-}
-
-export function trustDeepLink(url = appUrl()) {
-  return `https://link.trustwallet.com/open_url?url=${encodeURIComponent(url)}`
-}
-
-const KNOWN_WALLETS = [
-  {
-    id: 'metamask',
-    name: 'MetaMask',
-    rdns: ['io.metamask', 'io.metamask.mobile'],
-    deepLink: (url) => metamaskDeepLink(url),
-  },
-  {
-    id: 'trust',
-    name: 'Trust Wallet',
-    rdns: ['com.trustwallet.app', 'com.trustwallet'],
-    deepLink: (url) => trustDeepLink(url),
-  },
-  {
-    id: 'coinbase',
-    name: 'Coinbase Wallet',
-    rdns: ['com.coinbase.wallet'],
-    deepLink: (url) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(url)}`,
-  },
-  {
-    id: 'okx',
-    name: 'OKX',
-    rdns: ['com.okex.wallet', 'com.okx.wallet'],
-    deepLink: (url) =>
-      `https://www.okx.com/download?deeplink=${encodeURIComponent(`okx://wallet/dapp/url?dappUrl=${encodeURIComponent(url)}`)}`,
-  },
-  {
-    id: 'rabby',
-    name: 'Rabby',
-    rdns: ['io.rabby'],
-  },
-]
-
-function normalize(text) {
-  return String(text ?? '').toLowerCase().replace(/\s+/g, '')
-}
-
-function matchConnector(wallet, connectors) {
-  return connectors.find((c) => {
-    const id = normalize(c.id)
-    const name = normalize(c.name)
-    const rdns = normalize(c.rdns ?? c.info?.rdns ?? '')
-    if (wallet.rdns.some((r) => id === normalize(r) || rdns === normalize(r) || id.endsWith(normalize(r)))) return true
-    if (name.includes(normalize(wallet.name)) || normalize(wallet.name).includes(name)) return true
-    return false
-  })
-}
-
-function WalletMark({ id }) {
-  const map = {
-    metamask: { bg: '#f6851b', letter: 'M' },
-    trust: { bg: '#3375bb', letter: 'T' },
-    coinbase: { bg: '#0052ff', letter: 'C' },
-    okx: { bg: '#111', letter: 'O' },
-    rabby: { bg: '#8697ff', letter: 'R' },
-    walletconnect: { bg: '#3b99fc', letter: 'W' },
-  }
-  const m = map[id] ?? { bg: '#2a2a38', letter: '?' }
-  return (
-    <span className="wallet-mark" style={{ background: m.bg }} aria-hidden="true">
-      {m.letter}
-    </span>
-  )
-}
-
 export default function WalletSheet({ open, onClose }) {
   const connectors = useConnectors()
   const { connect, isPending, error, variables } = useConnect()
-  const mobile = isMobileBrowser()
-  const injected = hasInjectedProvider()
   const url = typeof window !== 'undefined' ? appUrl() : 'https://foxycenter.org'
 
   const rows = useMemo(() => {
@@ -122,10 +42,11 @@ export default function WalletSheet({ open, onClose }) {
   if (!open) return null
 
   function connectWith(connector) {
-    connect(
-      { connector },
-      { onSuccess: () => onClose() },
-    )
+    connect({ connector }, { onSuccess: () => onClose() })
+  }
+
+  function openExternal(href) {
+    window.open(href, '_blank', 'noopener,noreferrer')
   }
 
   return (
@@ -143,27 +64,30 @@ export default function WalletSheet({ open, onClose }) {
         <ul className="sheet-list">
           {rows.map((wallet) => {
             const detected = Boolean(wallet.connector)
-            const canDeepLink = Boolean(wallet.deepLink) && (mobile || !injected)
-            const subtitle = detected
-              ? 'Detectada en este navegador'
-              : canDeepLink
-                ? 'Abrir en la aplicación'
-                : 'No detectada en este navegador'
+            const hasDeepLink = typeof wallet.deepLink === 'function'
+            const canInstall = Boolean(wallet.installUrl)
+            let subtitle = 'No detectada en este navegador'
+            if (detected) subtitle = 'Detectada en este navegador'
+            else if (hasDeepLink) subtitle = 'Abrir en la aplicación'
+            else if (canInstall) subtitle = 'Instalar'
             return (
               <li key={wallet.id}>
                 <button
                   type="button"
                   className="sheet-item"
-                  disabled={isPending || (!detected && !canDeepLink)}
+                  disabled={isPending || (!detected && !hasDeepLink && !canInstall)}
                   onClick={() => {
                     if (detected) connectWith(wallet.connector)
-                    else if (canDeepLink) window.open(wallet.deepLink(url), '_blank', 'noopener,noreferrer')
+                    else if (hasDeepLink) openExternal(wallet.deepLink(url))
+                    else if (canInstall) openExternal(wallet.installUrl)
                   }}
                 >
                   {wallet.icon ? (
-                    <img src={wallet.icon} alt="" className="chain-icon" />
+                    <img src={wallet.icon} alt="" className="wallet-icon" />
                   ) : (
-                    <WalletMark id={wallet.id} />
+                    <span className="wallet-mark" aria-hidden="true">
+                      {(wallet.name || '?').slice(0, 1)}
+                    </span>
                   )}
                   <span className="sheet-item-text">
                     <span className="sheet-item-label">{wallet.name}</span>
@@ -176,7 +100,7 @@ export default function WalletSheet({ open, onClose }) {
           })}
           <li>
             <button type="button" className="sheet-item is-disabled" disabled title="Disponible cuando se configure el identificador de proyecto">
-              <WalletMark id="walletconnect" />
+              <span className="wallet-mark wallet-mark-wc" aria-hidden="true">W</span>
               <span className="sheet-item-text">
                 <span className="sheet-item-label">WalletConnect {WALLETCONNECT_PROJECT_ID ? '' : '(próximamente)'}</span>
                 <span className="sheet-item-sub">
@@ -186,18 +110,6 @@ export default function WalletSheet({ open, onClose }) {
             </button>
           </li>
         </ul>
-
-        {!injected && (
-          <div className="wallet-empty">
-            <p className="muted">¿Estás en el navegador del teléfono? Abre FoxySwap dentro de tu billetera:</p>
-            <a className="btn btn-primary btn-block" href={metamaskDeepLink(url)} target="_blank" rel="noopener noreferrer">
-              Abrir en MetaMask
-            </a>
-            <a className="btn btn-secondary btn-block" href={trustDeepLink(url)} target="_blank" rel="noopener noreferrer">
-              Abrir en Trust Wallet
-            </a>
-          </div>
-        )}
 
         {error && (
           <p className="error-text">

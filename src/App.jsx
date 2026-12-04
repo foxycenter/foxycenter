@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount, useDisconnect, useSwitchChain, useWalletClient } from 'wagmi'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
-import WalletSheet, { hasInjectedProvider, isMobileBrowser, metamaskDeepLink, trustDeepLink } from './components/WalletSheet.jsx'
+import WalletSheet from './components/WalletSheet.jsx'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
 import {
@@ -126,8 +126,6 @@ export default function App() {
       : 'Cantidad que envías (BTC)'
 
   const needsEvmWallet = !isBtcSource
-  const mobile = isMobileBrowser()
-  const noInjected = !hasInjectedProvider()
 
   const validation = useMemo(() => {
     if (!amount || Number(amount) <= 0) return 'Ingresa un monto mayor que cero.'
@@ -160,6 +158,11 @@ export default function App() {
 
   async function handleQuote() {
     setError('')
+    if (needsEvmWallet && !isConnected) {
+      setError('Conecta tu billetera para continuar.')
+      setWalletOpen(true)
+      return
+    }
     if (validation) {
       setError(validation)
       return
@@ -272,10 +275,8 @@ export default function App() {
               {shortAddress(address, 4)}
             </button>
           ) : (
-            <button type="button" className="btn btn-wallet is-cta" onClick={() => setWalletOpen(true)} aria-label="Conectar billetera">
-              <span className="wallet-ico" aria-hidden="true">◈</span>
-              <span className="wallet-label-full">Conectar billetera</span>
-              <span className="wallet-label-short">Conectar</span>
+            <button type="button" className="btn btn-wallet is-cta" onClick={() => setWalletOpen(true)}>
+              Conectar billetera
             </button>
           )}
         </div>
@@ -311,14 +312,6 @@ export default function App() {
                 </label>
               </div>
 
-              {needsEvmWallet && !isConnected && (
-                <div className="connect-callout">
-                  <p>Conecta tu billetera para cotizar y firmar el swap.</p>
-                  <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => setWalletOpen(true)}>
-                    Conectar billetera
-                  </button>
-                </div>
-              )}
 
               <div className="leg">
                 <div className="leg-head">
@@ -425,29 +418,9 @@ export default function App() {
 
               {error && <p className="error-text">{error}</p>}
 
-              {needsEvmWallet && !isConnected ? (
-                <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => setWalletOpen(true)}>
-                  Conectar billetera
-                </button>
-              ) : (
-                <button type="button" className="btn btn-primary btn-block btn-lg" onClick={handleQuote} disabled={quoting}>
-                  {quoting ? 'Cotizando…' : 'Cotizar swap'}
-                </button>
-              )}
-
-              {needsEvmWallet && !isConnected && mobile && noInjected && (
-                <div className="deeplinks">
-                  <p className="muted">¿Estás en el navegador del teléfono? Abre FoxySwap dentro de tu billetera:</p>
-                  <div className="row-actions">
-                    <a className="btn btn-secondary" href={metamaskDeepLink()} target="_blank" rel="noopener noreferrer">
-                      Abrir en MetaMask
-                    </a>
-                    <a className="btn btn-secondary" href={trustDeepLink()} target="_blank" rel="noopener noreferrer">
-                      Abrir en Trust Wallet
-                    </a>
-                  </div>
-                </div>
-              )}
+              <button type="button" className="btn btn-primary btn-block btn-lg" onClick={handleQuote} disabled={quoting}>
+                {quoting ? 'Cotizando…' : 'Cotizar swap'}
+              </button>
 
               {configLoaded && !integratorId && (
                 <p className="fine-print">Aviso: la configuración de integración no está disponible; las cotizaciones no incluirán la comisión de integración.</p>
