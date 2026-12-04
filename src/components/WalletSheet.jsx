@@ -45,8 +45,18 @@ export default function WalletSheet({ open, onClose }) {
     connect({ connector }, { onSuccess: () => onClose() })
   }
 
-  function openExternal(href) {
-    window.open(href, '_blank', 'noopener,noreferrer')
+  function openDeepLink(href) {
+    // Mismo toque del usuario, sin ventana nueva ni espera:
+    // si no, el navegador bloquea el salto a la app.
+    window.location.href = href
+  }
+
+  function openInstall(href) {
+    if (isMobileBrowser()) {
+      window.location.href = href
+    } else {
+      window.open(href, '_blank', 'noopener,noreferrer')
+    }
   }
 
   return (
@@ -78,8 +88,8 @@ export default function WalletSheet({ open, onClose }) {
                   disabled={isPending || (!detected && !hasDeepLink && !canInstall)}
                   onClick={() => {
                     if (detected) connectWith(wallet.connector)
-                    else if (hasDeepLink) openExternal(wallet.deepLink(url))
-                    else if (canInstall) openExternal(wallet.installUrl)
+                    else if (hasDeepLink) openDeepLink(wallet.deepLink(url))
+                    else if (canInstall) openInstall(wallet.installUrl)
                   }}
                 >
                   {wallet.icon ? (
