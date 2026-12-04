@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount, useDisconnect, useSwitchChain, useWalletClient } from 'wagmi'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
-import WalletSheet, { hasInjectedProvider, isMobileBrowser } from './components/WalletSheet.jsx'
+import WalletSheet, { hasInjectedProvider, isMobileBrowser, metamaskDeepLink, trustDeepLink } from './components/WalletSheet.jsx'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
 import {
@@ -19,9 +19,6 @@ import { createClient, isValidEvmAddress, requestQuote } from './lib/swap.js'
 import { translateError } from './lib/errors.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
 import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress } from './lib/format.js'
-
-const METAMASK_LINK = 'https://metamask.app.link/dapp/foxycenter.org'
-const TRUST_LINK = 'https://link.trustwallet.com/open_url?url=https://foxycenter.org'
 
 function TokenWithBadge({ tokenIcon, chainIcon }) {
   return (
@@ -275,7 +272,8 @@ export default function App() {
               {shortAddress(address, 4)}
             </button>
           ) : (
-            <button type="button" className="btn btn-wallet" onClick={() => setWalletOpen(true)}>
+            <button type="button" className="btn btn-wallet is-cta" onClick={() => setWalletOpen(true)} aria-label="Conectar billetera">
+              <span className="wallet-ico" aria-hidden="true">◈</span>
               <span className="wallet-label-full">Conectar billetera</span>
               <span className="wallet-label-short">Conectar</span>
             </button>
@@ -312,6 +310,15 @@ export default function App() {
                   <span className="toggle-text">PRIVATE {privacy ? 'ON' : 'OFF'}</span>
                 </label>
               </div>
+
+              {needsEvmWallet && !isConnected && (
+                <div className="connect-callout">
+                  <p>Conecta tu billetera para cotizar y firmar el swap.</p>
+                  <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => setWalletOpen(true)}>
+                    Conectar billetera
+                  </button>
+                </div>
+              )}
 
               <div className="leg">
                 <div className="leg-head">
@@ -432,10 +439,10 @@ export default function App() {
                 <div className="deeplinks">
                   <p className="muted">¿Estás en el navegador del teléfono? Abre FoxySwap dentro de tu billetera:</p>
                   <div className="row-actions">
-                    <a className="btn btn-secondary" href={METAMASK_LINK} target="_blank" rel="noopener noreferrer">
+                    <a className="btn btn-secondary" href={metamaskDeepLink()} target="_blank" rel="noopener noreferrer">
                       Abrir en MetaMask
                     </a>
-                    <a className="btn btn-secondary" href={TRUST_LINK} target="_blank" rel="noopener noreferrer">
+                    <a className="btn btn-secondary" href={trustDeepLink()} target="_blank" rel="noopener noreferrer">
                       Abrir en Trust Wallet
                     </a>
                   </div>
