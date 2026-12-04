@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useAccount, useDisconnect, useSwitchChain, useWalletClient } from 'wagmi'
+import { useAccount, useSwitchChain, useWalletClient } from 'wagmi'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
 import WalletSheet from './components/WalletSheet.jsx'
 import InAppBrowserBanner from './components/InAppBrowserBanner.jsx'
 import { shouldTreatAsInApp } from './lib/injected.js'
 import { useWalletAutoConnect } from './lib/useWalletAutoConnect.js'
-import { useWalletConnectResume } from './lib/useWalletConnectResume.js'
+import { useDisconnectWallet, useWalletConnectResume } from './lib/useWalletConnectResume.js'
 import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
@@ -38,7 +38,7 @@ export default function App() {
   const { address, isConnected, chainId: walletChainId } = useAccount()
   const { data: walletClient } = useWalletClient()
   const { switchChainAsync } = useSwitchChain()
-  const { disconnect } = useDisconnect()
+  const disconnect = useDisconnectWallet()
   const autoConnect = useWalletAutoConnect()
   useWalletConnectResume()
 

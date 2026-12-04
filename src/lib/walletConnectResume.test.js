@@ -2,10 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   adoptStoredWalletConnectSession,
+  clearWalletConnectPairingStarted,
+  disconnectWallet,
+  isPendingPairingActive,
   isSessionFromPendingPairing,
   markWalletConnectPairingStarted,
   readWalletConnectPairingStarted,
-  clearWalletConnectPairingStarted,
 } from './walletConnectResume.js'
 
 function memoryStorage() {
@@ -59,4 +61,52 @@ test('adopta la sesión guardada en el proveedor si corresponde', async () => {
   assert.equal(provider.signer.session, stored)
   assert.equal(created, 1)
   assert.deepEqual(provider.accounts, ['0xabc'])
+})
+
+test('el emparejamiento pendiente solo vale 5 minutos', () => {
+  const now = 1_800_000_000_000
+  assert.equal(isPendingPairingActive(null, now), false)
+  assert.equal(isPendingPairingActive(now - 60_000, now), true)
+  assert.equal(isPendingPairingActive(now - 10 * 60_000, now), false)
+})
+
+test('no adopta una sesión ya cargada si no hay emparejamiento pendiente', async () => {
+  const now = Date.now()
+  const stored = { topic: 'sess', expiry: now / 1000 + 1000 }
+  const provider = {
+    signer: {
+      session: stored,
+      client: { session: { getAll: () => [stored] } },
+      createProviders() {},
+    },
+    async loadPersistedSession() {},
+  }
+  Object.defineProperty(provider, 'session', { get: () => provider.signer.session })
+  assert.equal(await adoptStoredWalletConnectSession(provider, null), false)
+  assert.equal(await adoptStoredWalletConnectSession(provider, now - 5_000), true)
+})
+
+test('disconnectWallet borra la marca y cierra la sesión WalletConnect', async () => {
+  const st = memoryStorage()
+  markWalletConnectPairingStarted(1_000, st)
+  let providerDisconnected = 0
+  const provider = {
+    session: { topic: 'x', expiry: Date.now() / 1000 + 1000 },
+    async disconnect() {
+      this.session = undefined
+      providerDisconnected += 1
+    },
+  }
+  const connector = { id: 'walletConnect', getProvider: async () => provider }
+  const config = {
+    state: {
+      current: 'uid1',
+      connections: new Map([['uid1', { connector }]]),
+    },
+    connectors: [connector],
+  }
+  await disconnectWallet(config, st)
+  assert.equal(readWalletConnectPairingStarted(st), null)
+  assert.equal(providerDisconnected, 1)
+  assert.equal(provider.session, undefined)
 })

@@ -1,11 +1,16 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useAccount } from 'wagmi'
 import { wagmiConfig } from '../wagmi.js'
-import { clearWalletConnectPairingStarted, resumeWalletConnectSession } from './walletConnectResume.js'
+import {
+  clearWalletConnectPairingStarted,
+  disconnectWallet,
+  isPendingPairingActive,
+  readWalletConnectPairingStarted,
+  resumeWalletConnectSession,
+} from './walletConnectResume.js'
 
-// Al volver a la pestaña (Android: el usuario aprueba en Trust y regresa a
-// Chrome a mano) y al cargar, revisa si hay una sesión WalletConnect aprobada
-// que la página todavía no registró, y la conecta en wagmi.
+// Solo retoma un emparejamiento WalletConnect iniciado hace menos de 5 minutos
+// (regreso desde Trust en Android). No reconecta una visita nueva.
 export function useWalletConnectResume() {
   const { isConnected } = useAccount()
 
@@ -16,6 +21,11 @@ export function useWalletConnectResume() {
     }
     const timers = []
     const check = () => {
+      const started = readWalletConnectPairingStarted()
+      if (!isPendingPairingActive(started)) {
+        if (started) clearWalletConnectPairingStarted()
+        return
+      }
       resumeWalletConnectSession(wagmiConfig).catch(() => {})
     }
     const checkSoon = () => {
@@ -39,4 +49,8 @@ export function useWalletConnectResume() {
       window.removeEventListener('focus', checkSoon)
     }
   }, [isConnected])
+}
+
+export function useDisconnectWallet() {
+  return useCallback(() => disconnectWallet(wagmiConfig), [])
 }

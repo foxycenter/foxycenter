@@ -10,13 +10,10 @@
 //  - Además, con isNewChainsStale (por defecto true) wagmi borra esa sesión
 //    guardada en la siguiente carga porque no hay "requestedChains".
 //
-// Aquí, al volver a la página (visible / pageshow / focus) y al cargar:
-//  1. Si wagmi ya está conectado, no se hace nada.
-//  2. Si el proveedor no tiene sesión pero el cliente guardó una aprobada
-//     después de iniciar el emparejamiento, se le entrega al proveedor
-//     (igual que hace al iniciarse) y se crean sus proveedores de namespace.
-//  3. Se pide a wagmi reconectar SOLO el conector WalletConnect.
-import { reconnect } from '@wagmi/core'
+// Solo se retoma un emparejamiento iniciado hace menos de 5 minutos (el usuario
+// aprobó en Trust y Chrome recargó la pestaña). Una visita nueva, aunque quede
+// una sesión vieja en el almacenamiento, no se reconecta sola.
+import { disconnect, reconnect } from '@wagmi/core'
 
 export const WC_PENDING_KEY = 'foxyswap.wc.pendingPairingAt'
 
@@ -62,14 +59,18 @@ export function clearWalletConnectPairingStarted(storage = safeStorage()) {
 // el emparejamiento (con margen por desfase de reloj).
 const PROPOSAL_TTL_MS = 5 * 60 * 1000
 
-// ¿La sesión guardada corresponde al emparejamiento que el usuario inició
-// (y no a una sesión vieja)?
-export function isSessionFromPendingPairing(session, pendingStartedAt, now = Date.now()) {
-  if (!session || !pendingStartedAt) return false
-  const expiryMs = Number(session.expiry) * 1000
-  if (!Number.isFinite(expiryMs) || expiryMs <= now) return false
+export function isPendingPairingActive(pendingStartedAt, now = Date.now()) {
+  if (!pendingStartedAt) return false
   if (pendingStartedAt > now + CLOCK_SKEW_MS) return false
   return now - pendingStartedAt <= PROPOSAL_TTL_MS + CLOCK_SKEW_MS
+}
+
+// ¿La sesión guardada corresponde al emparejamiento que el usuario inició
+// (y no a una sesión vieja de otra visita)?
+export function isSessionFromPendingPairing(session, pendingStartedAt, now = Date.now()) {
+  if (!session || !isPendingPairingActive(pendingStartedAt, now)) return false
+  const expiryMs = Number(session.expiry) * 1000
+  return Number.isFinite(expiryMs) && expiryMs > now
 }
 
 export function findWalletConnectConnector(config) {
@@ -88,7 +89,7 @@ function storedSessions(provider) {
 // Devuelve true si el proveedor queda con sesión.
 export async function adoptStoredWalletConnectSession(provider, pendingStartedAt) {
   if (!provider) return false
-  if (provider.session) return true
+  if (provider.session) return isSessionFromPendingPairing(provider.session, pendingStartedAt)
   const sessions = storedSessions(provider)
   if (!sessions.length) return false
   const candidate = sessions[sessions.length - 1]
@@ -117,13 +118,18 @@ export function resumeWalletConnectSession(config) {
 
 async function doResume(config) {
   if (!config || config.state?.status === 'connected') return false
+  const pendingStartedAt = readWalletConnectPairingStarted()
+  if (!isPendingPairingActive(pendingStartedAt)) {
+    if (pendingStartedAt) clearWalletConnectPairingStarted()
+    return false
+  }
   const connector = findWalletConnectConnector(config)
   if (!connector) return false
-  const pendingStartedAt = readWalletConnectPairingStarted()
   const provider = await connector.getProvider?.().catch(() => null)
   if (!provider) return false
-  if (!provider.session) {
-    if (!pendingStartedAt) return false
+  if (provider.session) {
+    if (!isSessionFromPendingPairing(provider.session, pendingStartedAt)) return false
+  } else {
     const adopted = await adoptStoredWalletConnectSession(provider, pendingStartedAt)
     if (!adopted) return false
   }
@@ -132,4 +138,21 @@ async function doResume(config) {
   const connected = config.state?.status === 'connected'
   if (connected) clearWalletConnectPairingStarted()
   return connected
+}
+
+// Cierra la conexión en la página y borra la sesión WalletConnect guardada.
+export async function disconnectWallet(config, storage = safeStorage()) {
+  clearWalletConnectPairingStarted(storage)
+  const current = config?.state?.connections?.get?.(config.state.current)
+  const usingWalletConnect = current?.connector?.id === 'walletConnect'
+  const connector = usingWalletConnect ? findWalletConnectConnector(config) : null
+  const provider = connector ? await connector.getProvider?.().catch(() => null) : null
+  try {
+    if (config?.state?.current) await disconnect(config)
+  } catch {
+    // ya estaba desconectado o el config es un doble de prueba
+  }
+  if (provider?.session) {
+    await provider.disconnect().catch(() => {})
+  }
 }
