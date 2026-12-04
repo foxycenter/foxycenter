@@ -1,5 +1,5 @@
 // Detección del provider inyectado (navegador dapp) y espera si llega tarde.
-import { detectEnvironment, readUserAgent } from './browsers.js'
+import { detectEnvironment, isAndroidWebView, readUserAgent } from './browsers.js'
 
 export const CONNECT_WALLET_IDS = [
   'trust',
@@ -234,4 +234,92 @@ export async function requestAccounts(provider) {
 
 export function hasRequestableProvider(prefer, ethereum) {
   return Boolean(getRequestProvider(prefer, ethereum))
+}
+
+// ---------------------------------------------------------------------------
+// ¿Estamos dentro del navegador de una billetera o de un WebView?
+// Si es así, NUNCA se navega a un deep link ni a otra web: link.trustwallet.com
+// responde 302 hacia https://trustwallet.com/ cuando la app no lo intercepta.
+
+// Puente nativo de Trust (addJavascriptInterface(this, "_tw_") en Android,
+// webkit.messageHandlers._tw_ en iOS). Solo existe dentro de la app Trust.
+export function hasTrustNativeBridge() {
+  if (typeof window === 'undefined') return false
+  if (window._tw_) return true
+  try {
+    if (window.webkit?.messageHandlers?._tw_) return true
+  } catch {
+    // ignore
+  }
+  return false
+}
+
+// Client Hints: Chromium marca los WebView con la marca "Android WebView".
+export function hasWebViewClientHint() {
+  if (typeof navigator === 'undefined') return false
+  const brands = navigator.userAgentData?.brands
+  return Array.isArray(brands) && brands.some((b) => /android webview/i.test(b?.brand || ''))
+}
+
+export function isEmbeddedBrowser({ ua } = {}) {
+  const text = readUserAgent(ua)
+  if (isAndroidWebView(text)) return true
+  if (detectEnvironment(text).kind === 'inapp') return true
+  if (hasWebViewClientHint()) return true
+  if (hasTrustNativeBridge()) return true
+  return false
+}
+
+// true => el toque debe pedir cuentas al provider inyectado (o mostrar diagnóstico),
+// nunca abrir un deep link / enlace externo.
+export function mustUseInjectedPath({ ua, walletBrowserId } = {}) {
+  if (walletBrowserId) return true
+  if (readConnectQuery()) return true
+  if (detectWalletDappBrowser(ua)) return true
+  if (getRequestProvider()) return true
+  if (hasInjectedProvider()) return true
+  return isEmbeddedBrowser({ ua })
+}
+
+export function describeEnvironment(ua) {
+  const text = readUserAgent(ua)
+  const hints = typeof navigator !== 'undefined' && Array.isArray(navigator.userAgentData?.brands)
+    ? navigator.userAgentData.brands.map((b) => b.brand).join(',')
+    : 'n/a'
+  return [
+    `UA: ${text || 'n/a'}`,
+    describeProviders(),
+    `puenteTrust=${hasTrustNativeBridge() ? 'sí' : 'no'}`,
+    `marcas=${hints}`,
+  ].join(' · ')
+}
+
+// Espera hasta `timeout` ms a que aparezca un provider con request()/enable().
+// A diferencia de waitForInjectedWallet, no termina solo porque haya un id.
+export function waitForRequestProvider({ timeout = 3000, prefer } = {}) {
+  const pick = () => getRequestProvider(prefer) || getRequestProvider() || null
+  return new Promise((resolve) => {
+    const first = pick()
+    if (first || typeof window === 'undefined') {
+      resolve(first)
+      return
+    }
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      window.removeEventListener('ethereum#initialized', onEvent)
+      window.removeEventListener('eip6963:announceProvider', onEvent)
+      clearInterval(poll)
+      clearTimeout(timer)
+      resolve(pick())
+    }
+    const onEvent = () => {
+      if (pick()) finish()
+    }
+    window.addEventListener('ethereum#initialized', onEvent)
+    window.addEventListener('eip6963:announceProvider', onEvent)
+    const poll = setInterval(onEvent, 100)
+    const timer = setTimeout(finish, timeout)
+  })
 }

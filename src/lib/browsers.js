@@ -30,7 +30,7 @@ export const BROWSER_TABLE = [
   { id: 'telegram', label: 'Telegram', kind: 'inapp', test: /Telegram/i },
   { id: 'x', label: 'X', kind: 'inapp', test: /TwitterAndroid|Twitter for iPhone|\bTwitter\//i },
   { id: 'grok', label: 'Grok', kind: 'inapp', test: /\bGrok\b|GrokBot/i },
-  { id: 'trust-browser', label: 'Trust Wallet', kind: 'wallet', walletId: 'trust', test: /TrustWallet|\bTrust\//i },
+  { id: 'trust-browser', label: 'Trust Wallet', kind: 'wallet', walletId: 'trust', test: /TrustWallet|\bTrust\b/i },
   { id: 'metamask-browser', label: 'MetaMask', kind: 'wallet', walletId: 'metamask', test: /MetaMask/i },
   { id: 'coinbase-browser', label: 'Coinbase Wallet', kind: 'wallet', walletId: 'coinbase', test: /CoinbaseWallet/i },
   { id: 'okx-browser', label: 'OKX Wallet', kind: 'wallet', walletId: 'okx', test: /OKApp|\bOKX\//i },

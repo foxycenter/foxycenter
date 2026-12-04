@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount, useConnect, useConnectors } from 'wagmi'
 import { connectorForWallet, KNOWN_WALLETS } from './wallets.js'
 import {
-  describeProviders,
+  describeEnvironment,
   detectWalletDappBrowser,
   getRequestProvider,
   hasInjectedProvider,
@@ -46,7 +46,7 @@ export function useWalletAutoConnect() {
     setConnectError('')
     const provider = getRequestProvider(walletId)
     if (!provider) {
-      setConnectError(`No se encontró la billetera inyectada. ${describeProviders()}`)
+      setConnectError(`No se encontró la billetera inyectada. ${describeEnvironment()}`)
       return
     }
     setRequesting(true)
@@ -55,7 +55,7 @@ export function useWalletAutoConnect() {
       const chosen = connector || connectors.find((item) => item.id === 'injected')
       if (chosen) connect({ connector: chosen })
     } catch (err) {
-      setConnectError(err?.message || `No se pudo conectar. ${describeProviders()}`)
+      setConnectError(err?.message || `No se pudo conectar. ${describeEnvironment()}`)
     } finally {
       setRequesting(false)
     }

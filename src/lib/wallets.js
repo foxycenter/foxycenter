@@ -39,7 +39,9 @@ const PLAY = {
 function pickLink(links, ua) {
   const strategy = linkStrategy(ua)
   if (strategy === 'intent') return links.intent || links.universal || links.scheme
-  if (strategy === 'scheme') return links.scheme || links.universal
+  // 'blocked' = WebView / visor interno: nunca un enlace https universal
+  // (link.trustwallet.com responde 302 hacia trustwallet.com).
+  if (strategy === 'scheme' || strategy === 'blocked') return links.scheme || links.universal
   return links.universal || links.scheme
 }
 

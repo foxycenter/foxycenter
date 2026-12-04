@@ -8,7 +8,7 @@ import {
   openInChromeHref,
 } from './browsers.js'
 import { KNOWN_WALLETS, PLAY } from './wallets.js'
-import { detectWalletDappBrowser, getRequestProvider, identifyProvider, requestAccounts, waitForInjectedWallet, withConnectParam } from './injected.js'
+import { detectWalletDappBrowser, getRequestProvider, identifyProvider, mustUseInjectedPath, requestAccounts, waitForInjectedWallet, withConnectParam } from './injected.js'
 
 const PAGE = 'https://deploy-preview-2--foxycenter.netlify.app'
 
@@ -208,5 +208,31 @@ describe('deep link hrefs per user agent', () => {
 
     assert.equal(href('metamask', UA.iosSafari), `https://link.metamask.io/dapp/${stripped('metamask')}`)
     assert.equal(href('coinbase', UA.iosSafari), `https://go.cb-w.com/dapp?cb_url=${encoded('coinbase')}`)
+  })
+})
+
+describe('dentro de Trust / WebView nunca se usa deep link', () => {
+  const trustAndroidWebView = 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36'
+  const trustAndroidToken = 'Mozilla/5.0 (Linux; Android 13; SM-A536B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.144 Mobile Safari/537.36 Trust/8.2.1'
+
+  it('WebView Android ("; wv)") sin token Trust usa la ruta inyectada', () => {
+    assert.equal(mustUseInjectedPath({ ua: trustAndroidWebView }), true)
+  })
+
+  it('WebView Android de Trust con token Trust usa la ruta inyectada', () => {
+    assert.equal(detectEnvironment(trustAndroidToken).kind, 'wallet')
+    assert.equal(mustUseInjectedPath({ ua: trustAndroidToken }), true)
+  })
+
+  it('en WebView el deep link de Trust no es un https universal (link.trustwallet.com -> trustwallet.com)', () => {
+    const value = href('trust', trustAndroidWebView)
+    assert.equal(value.startsWith('https://'), false)
+    assert.equal(value.startsWith('trust://'), true)
+  })
+
+  it('Chrome Android y escritorio siguen usando deep link (sin cambios)', () => {
+    assert.equal(mustUseInjectedPath({ ua: UA.androidChrome }), false)
+    assert.equal(mustUseInjectedPath({ ua: UA.desktop }), false)
+    assert.match(href('trust', UA.androidChrome), /^intent:\/\//)
   })
 })

@@ -9,7 +9,16 @@ import {
   isAndroid,
 } from '../lib/browsers.js'
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
-import { describeProviders, getRequestProvider, hasInjectedProvider, requestAccounts, shouldTreatAsInApp } from '../lib/injected.js'
+import {
+  describeEnvironment,
+  describeProviders,
+  getRequestProvider,
+  hasInjectedProvider,
+  mustUseInjectedPath,
+  requestAccounts,
+  shouldTreatAsInApp,
+  waitForRequestProvider,
+} from '../lib/injected.js'
 import InAppBrowserBanner from './InAppBrowserBanner.jsx'
 
 export { appUrl }
@@ -78,6 +87,11 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   }
 
   function openDeepLink(href, wallet) {
+    // Última barrera: dentro de una billetera / WebView nunca se sale a un deep link.
+    if (mustUseInjectedPath({ walletBrowserId })) {
+      setConnectError(`No se encontró la billetera inyectada. ${describeEnvironment()}`)
+      return
+    }
     // Navegación de nivel superior en el mismo toque, sin espera previa.
     window.location.href = href
     let left = typeof document !== 'undefined' && document.hidden
@@ -99,6 +113,10 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   }
 
   function openInstall(href) {
+    if (mustUseInjectedPath({ walletBrowserId })) {
+      setConnectError(`No se encontró la billetera inyectada. ${describeEnvironment()}`)
+      return
+    }
     if (isMobile()) window.location.href = href
     else window.open(href, '_blank', 'noopener,noreferrer')
   }
@@ -174,19 +192,25 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                   className="sheet-item"
                   disabled={isPending || blockedInApp || (!detected && !inThisWallet && !hasDeepLink && !canInstall)}
                   onClick={async () => {
-                    // Si hay cualquier provider inyectado, pedimos cuentas aquí mismo.
-                    // Nunca un deep link (eso reabre la app y no muestra el aviso).
-                    const provider = getRequestProvider(wallet.id) || getRequestProvider()
-                    if (provider || inThisWallet || walletBrowserId || hasInjectedProvider()) {
+                    // Dentro de una billetera (Trust, etc.) o un WebView, o si hay provider
+                    // inyectado: pedir cuentas al provider. Nunca deep link.
+                    const injectedPath = mustUseInjectedPath({ walletBrowserId })
+                      || inThisWallet
+                      || Boolean(wallet.connector)
+                    if (injectedPath) {
                       setConnectError('')
-                      const target = provider || getRequestProvider(wallet.id) || getRequestProvider()
+                      // Si el provider ya está, se pide en el mismo toque (gesto del usuario).
+                      let target = getRequestProvider(wallet.id) || getRequestProvider()
+                      if (!target) target = await waitForRequestProvider({ timeout: 3000, prefer: wallet.id })
                       if (!target) {
-                        setConnectError(`No se encontró la billetera inyectada. ${describeProviders()}`)
+                        setConnectError(`No se encontró la billetera inyectada. ${describeEnvironment()}`)
                         return
                       }
                       try {
                         await requestAccounts(target)
-                        const connector = wallet.connector || auto.connector
+                        const connector = wallet.connector
+                          || auto.connector
+                          || connectors.find((c) => c.id === 'injected')
                         if (connector) connectWith(connector)
                       } catch (err) {
                         setConnectError(err?.message || `No se pudo conectar. ${describeProviders()}`)
