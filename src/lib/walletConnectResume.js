@@ -14,6 +14,7 @@
 // aprobó en Trust y Chrome recargó la pestaña). Una visita nueva, aunque quede
 // una sesión vieja en el almacenamiento, no se reconecta sola.
 import { disconnect, reconnect } from '@wagmi/core'
+import { clearStaleWalletConnectData } from './wcStorage.js'
 
 export const WC_PENDING_KEY = 'foxyswap.wc.pendingPairingAt'
 
@@ -155,4 +156,9 @@ export async function disconnectWallet(config, storage = safeStorage()) {
   if (provider?.session) {
     await provider.disconnect().catch(() => {})
   }
+  // Borra sesiones/emparejamientos guardados para que la próxima conexión
+  // genere un enlace nuevo.
+  const wc = findWalletConnectConnector(config)
+  const wcProvider = provider ?? (wc ? await wc.getProvider?.().catch(() => null) : null)
+  await clearStaleWalletConnectData(wcProvider)
 }

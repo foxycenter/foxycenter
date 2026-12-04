@@ -12,6 +12,14 @@ import {
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
 import { supportsWalletConnectLink, walletConnectDeepLink } from '../lib/walletconnect.js'
 import { markWalletConnectPairingStarted } from '../lib/walletConnectResume.js'
+import { clearStaleWalletConnectData } from '../lib/wcStorage.js'
+import {
+  WC_URI_TIMEOUT_MS,
+  clearWcRetry,
+  consumeWcRetry,
+  nextStepAfterUriTimeout,
+  writeWcRetry,
+} from '../lib/wcUriTimeout.js'
 import {
   describeEnvironment,
   describeProviders,
@@ -58,6 +66,10 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   const wcAttempt = useRef(0)
   const wcPending = useRef(false)
   const wcUriRef = useRef('')
+  const wcUriTimer = useRef(null)
+  // true si esta carga viene del reintento automático (no repetir el reload).
+  const wcAutoRetried = useRef(false)
+  const [wcUriFailed, setWcUriFailed] = useState(false)
   const mobile = isMobile()
 
   useEffect(() => {
@@ -75,6 +87,11 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     if (!open) {
       setWc(null)
       setWcError('')
+      setWcUriFailed(false)
+      if (wcUriTimer.current) {
+        clearTimeout(wcUriTimer.current)
+        wcUriTimer.current = null
+      }
     }
   }, [open])
 
@@ -83,6 +100,11 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     const onMessage = ({ type, data }) => {
       if (type === 'display_uri' && typeof data === 'string') {
         wcUriRef.current = data
+        if (wcUriTimer.current) {
+          clearTimeout(wcUriTimer.current)
+          wcUriTimer.current = null
+        }
+        setWcUriFailed(false)
         setWc((prev) => (prev ? { ...prev, uri: data } : prev))
       }
     }
@@ -91,6 +113,18 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     emitter.on('message', onMessage)
     return () => emitter.off('message', onMessage)
   }, [wcConnector])
+
+  // Tras el reintento automático (recarga), vuelve a abrir el panel de la
+  // billetera elegida y genera un enlace nuevo.
+  useEffect(() => {
+    const retry = consumeWcRetry()
+    if (!retry) return
+    wcAutoRetried.current = Boolean(retry.auto)
+    const wallet = retry.walletId ? KNOWN_WALLETS.find((w) => w.id === retry.walletId) ?? null : null
+    setWc({ wallet, uri: '' })
+    beginWalletConnectPairing(wallet)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const showQr = Boolean(wc && (!mobile || !wc.wallet || !supportsWalletConnectLink(wc.wallet.id)))
 
@@ -182,25 +216,70 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
 
   // Inicia (o reutiliza) un emparejamiento WalletConnect. `wallet` es la
   // billetera elegida en la lista, o null si se tocó la fila «WalletConnect».
-  function beginWalletConnectPairing() {
-    if (wcPending.current) return
+  function clearUriTimer() {
+    if (wcUriTimer.current) {
+      clearTimeout(wcUriTimer.current)
+      wcUriTimer.current = null
+    }
+  }
+
+  async function retryWalletConnectAfterTimeout(wallet, { auto }) {
+    clearUriTimer()
+    wcPending.current = false
+    wcUriRef.current = ''
+    const provider = await wcConnector?.getProvider?.().catch(() => null)
+    await clearStaleWalletConnectData(provider)
+    writeWcRetry({ walletId: wallet?.id ?? null, auto })
+    window.location.reload()
+  }
+
+  function armUriTimeout(wallet) {
+    clearUriTimer()
+    wcUriTimer.current = setTimeout(() => {
+      wcUriTimer.current = null
+      const step = nextStepAfterUriTimeout({
+        hasUri: Boolean(wcUriRef.current),
+        alreadyAutoRetried: wcAutoRetried.current,
+      })
+      if (step === 'auto-retry') {
+        retryWalletConnectAfterTimeout(wallet, { auto: true })
+      } else if (step === 'show-error') {
+        wcPending.current = false
+        setWcUriFailed(true)
+      }
+    }, WC_URI_TIMEOUT_MS)
+  }
+
+  function beginWalletConnectPairing(wallet) {
+    // Un intento anterior que nunca generó el enlace no debe bloquear uno nuevo.
+    if (wcPending.current && wcUriRef.current) return
     const attempt = ++wcAttempt.current
     wcPending.current = true
+    setWcUriFailed(false)
     // Marca el inicio del emparejamiento: si Chrome recarga la pestaña mientras
     // el usuario aprueba en la billetera, al volver se recupera la sesión aprobada.
     markWalletConnectPairingStarted()
     wcUriRef.current = ''
+    armUriTimeout(wallet)
     connect(
       { connector: wcConnector },
       {
         onSuccess: () => {
           wcPending.current = false
+          clearUriTimer()
+          clearWcRetry()
           if (wcAttempt.current === attempt) setWc(null)
           onClose()
         },
         onError: (err) => {
           wcPending.current = false
           if (wcAttempt.current !== attempt) return
+          clearUriTimer()
+          if (!wcUriRef.current) {
+            // Falló antes de generar el enlace: se muestra en el panel con «Reintentar».
+            setWcUriFailed(true)
+            return
+          }
           const rejected = err?.code === 4001 || /reject|reset|denied/i.test(err?.message ?? '')
           setWcError(
             rejected
@@ -216,11 +295,14 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   function startWalletConnect(wallet) {
     setConnectError('')
     setWcError('')
+    setWcUriFailed(false)
     clearPending()
     setFallback(null)
-    // Si ya hay un emparejamiento en curso se reutiliza su URI.
-    setWc({ wallet, uri: wcUriRef.current || '' })
-    beginWalletConnectPairing()
+    // Si ya hay un emparejamiento en curso con enlace, se reutiliza su URI.
+    const reuse = wcPending.current && wcUriRef.current
+    setWc({ wallet, uri: reuse ? wcUriRef.current : '' })
+    if (!reuse) wcUriRef.current = ''
+    beginWalletConnectPairing(wallet)
   }
 
   const wcHref = wc?.uri && wc.wallet && mobile ? walletConnectDeepLink(wc.wallet.id, wc.uri) : null
@@ -257,20 +339,37 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
             {mobile && wc.wallet && supportsWalletConnectLink(wc.wallet.id) ? (
               <>
                 <p className="sheet-lead">
-                  {wcHref
-                    ? `Toca «Abrir ${wc.wallet.name}», aprueba la conexión en la app y vuelve a esta pestaña de Chrome.`
-                    : `Preparando la conexión con ${wc.wallet.name}…`}
+                  {wcUriFailed && !wc.uri
+                    ? `No se pudo preparar la conexión con ${wc.wallet.name}.`
+                    : wcHref
+                      ? `Toca «Abrir ${wc.wallet.name}», aprueba la conexión en la app y vuelve a esta pestaña de Chrome.`
+                      : `Preparando la conexión con ${wc.wallet.name}…`}
                 </p>
-                {wcHref ? (
+                {wcUriFailed && !wc.uri ? (
+                  <div className="wc-failed" role="alert">
+                    <p className="error-text">
+                      No se pudo generar el enlace de WalletConnect. Revisa tu conexión a internet y toca «Reintentar».
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-wallet is-cta"
+                      onClick={() => retryWalletConnectAfterTimeout(wc.wallet, { auto: true })}
+                    >
+                      Reintentar
+                    </button>
+                  </div>
+                ) : wcHref ? (
                   <a className="btn btn-wallet is-cta wc-open-btn" href={wcHref}>
                     Abrir {wc.wallet.name}
                   </a>
                 ) : (
                   <div className="wc-loading"><span className="spinner" /> Generando enlace seguro…</div>
                 )}
-                <p className="inwallet-connect-hint">
-                  Esperando tu aprobación en {wc.wallet.name}… <span className="spinner" />
-                </p>
+                {!(wcUriFailed && !wc.uri) && (
+                  <p className="inwallet-connect-hint">
+                    Esperando tu aprobación en {wc.wallet.name}… <span className="spinner" />
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -279,7 +378,20 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                     ? 'Abre tu billetera, busca el escáner de WalletConnect y escanea este código.'
                     : 'Escanea este código con la app de tu billetera (WalletConnect) en el celular.'}
                 </p>
-                {qrDataUrl ? (
+                {wcUriFailed && !wc.uri ? (
+                  <div className="wc-failed" role="alert">
+                    <p className="error-text">
+                      No se pudo generar el código de WalletConnect. Revisa tu conexión a internet y toca «Reintentar».
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-wallet is-cta"
+                      onClick={() => retryWalletConnectAfterTimeout(wc.wallet, { auto: true })}
+                    >
+                      Reintentar
+                    </button>
+                  </div>
+                ) : qrDataUrl ? (
                   <img className="wc-qr" src={qrDataUrl} alt="Código QR de WalletConnect" />
                 ) : (
                   <div className="wc-loading"><span className="spinner" /> Generando código QR…</div>

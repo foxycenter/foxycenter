@@ -7,6 +7,7 @@ import InAppBrowserBanner from './components/InAppBrowserBanner.jsx'
 import { shouldTreatAsInApp } from './lib/injected.js'
 import { useWalletAutoConnect } from './lib/useWalletAutoConnect.js'
 import { useDisconnectWallet, useWalletConnectResume } from './lib/useWalletConnectResume.js'
+import { readWcRetry } from './lib/wcUriTimeout.js'
 import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
@@ -54,7 +55,7 @@ export default function App() {
   const [btcSender, setBtcSender] = useState('')
 
   const [picker, setPicker] = useState(null) // 'source' | 'token' | 'dest'
-  const [walletOpen, setWalletOpen] = useState(false)
+  const [walletOpen, setWalletOpen] = useState(() => Boolean(readWcRetry()))
 
   const [step, setStep] = useState('form') // form | review | tracking
   const [quote, setQuote] = useState(null)
