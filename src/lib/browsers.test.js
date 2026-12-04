@@ -8,6 +8,7 @@ import {
   openInChromeHref,
 } from './browsers.js'
 import { KNOWN_WALLETS, PLAY } from './wallets.js'
+import { detectWalletDappBrowser, identifyProvider, waitForInjectedWallet, withConnectParam } from './injected.js'
 
 const PAGE = 'https://deploy-preview-2--foxycenter.netlify.app'
 
@@ -31,6 +32,7 @@ export const UA = {
   grok: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36 Grok/1.0',
   iosInstagram: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 172.0.0.30.108',
   desktop: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  trustWebview: 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36 Trust/2.0',
 }
 
 const INTENT_BROWSERS = ['androidChrome', 'samsung', 'brave', 'opera', 'miui', 'edge']
@@ -91,6 +93,14 @@ describe('detectEnvironment', () => {
       assert.equal(linkStrategy(UA[key]), 'blocked', key)
     }
   })
+
+  it('treats Trust dapp WebView as a wallet, not an in-app browser', () => {
+    const env = detectEnvironment(UA.trustWebview)
+    assert.equal(env.kind, 'wallet')
+    assert.equal(env.walletId, 'trust')
+    assert.equal(isInAppBrowser(UA.trustWebview), false)
+    assert.notEqual(env.deepLink, 'blocked')
+  })
 })
 
 describe('openInChromeHref', () => {
@@ -105,11 +115,34 @@ describe('openInChromeHref', () => {
   })
 })
 
+
+describe('withConnectParam', () => {
+  it('adds ?connect=trust without dropping the origin', () => {
+    assert.equal(withConnectParam(PAGE, 'trust'), 'https://deploy-preview-2--foxycenter.netlify.app/?connect=trust')
+  })
+})
+
+describe('injected provider detection', () => {
+  it('recognizes Trust via isTrust / isTrustWallet', () => {
+    assert.equal(identifyProvider({ isTrust: true }), 'trust')
+    assert.equal(identifyProvider({ isTrustWallet: true }), 'trust')
+    assert.equal(detectWalletDappBrowser(UA.androidChrome, { isTrust: true }), 'trust')
+  })
+
+  it('waitForInjectedWallet resolves when Trust is already injected', async () => {
+    const result = await waitForInjectedWallet({ timeout: 50, ethereum: { isTrust: true, isTrustWallet: true } })
+    assert.equal(result.id, 'trust')
+    assert.equal(result.provider.isTrust, true)
+  })
+})
+
 describe('deep link hrefs per user agent', () => {
   it('Trust on Android Chrome uses https app link + package, Play Store fallback only', () => {
     const value = href('trust', UA.androidChrome)
+    const encoded = encodeURIComponent(withConnectParam(PAGE, 'trust'))
     assert.match(value, /^intent:\/\//)
-    assert.match(value, /link\.trustwallet\.com\/open_url\?coin_id=60&url=https%3A%2F%2Fdeploy-preview-2--foxycenter\.netlify\.app/)
+    assert.ok(value.includes(`link.trustwallet.com/open_url?coin_id=60&url=${encoded}`))
+    assert.ok(value.includes('connect%3Dtrust') || value.includes('connect=trust'))
     assert.match(value, /scheme=https/)
     assert.match(value, /package=com\.wallet\.crypto\.trustapp/)
     assert.match(value, /S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom\.wallet\.crypto\.trustapp/)
@@ -119,42 +152,42 @@ describe('deep link hrefs per user agent', () => {
 
   it('Trust on Firefox Android uses the trust:// scheme, not intent://', () => {
     const value = href('trust', UA.firefox)
-    assert.equal(value, `trust://open_url?coin_id=60&url=${encodeURIComponent(PAGE)}`)
+    assert.equal(value, `trust://open_url?coin_id=60&url=${encodeURIComponent(withConnectParam(PAGE, 'trust'))}`)
     assert.equal(value.startsWith('intent://'), false)
   })
 
   it('Trust on iOS uses the official universal link only', () => {
     for (const key of ['iosSafari', 'iosChrome']) {
       const value = href('trust', UA[key])
-      assert.equal(value, `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(PAGE)}`)
+      assert.equal(value, `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(withConnectParam(PAGE, 'trust'))}`)
     }
   })
 
   it('MetaMask, Coinbase, OKX, Bitget, Phantom, TokenPocket follow the same strategy table', () => {
-    const encoded = encodeURIComponent(PAGE)
-    const stripped = PAGE.replace(/^https?:\/\//, '')
+    const target = (id) => withConnectParam(PAGE, id)
+    const encoded = (id) => encodeURIComponent(target(id))
+    const stripped = (id) => target(id).replace(/^https?:\/\//, '')
 
     const chrome = {
-      metamask: `intent://link.metamask.io/dapp/${stripped}#Intent;scheme=https;package=io.metamask;S.browser_fallback_url=${encodeURIComponent(PLAY.metamask)};end`,
-      coinbase: `intent://go.cb-w.com/dapp?cb_url=${encoded}#Intent;scheme=https;package=org.toshi;S.browser_fallback_url=${encodeURIComponent(PLAY.coinbase)};end`,
-      okx: `intent://wallet/dapp/url?dappUrl=${encoded}#Intent;scheme=okx;package=com.okx.wallet;S.browser_fallback_url=${encodeURIComponent(PLAY.okx)};end`,
-      bitget: `intent://bkcode.vip?action=dapp&url=${encoded}#Intent;scheme=https;package=com.bitkeep.wallet;S.browser_fallback_url=${encodeURIComponent(PLAY.bitget)};end`,
-      phantom: `intent://phantom.com/ul/browse/${encoded}?ref=${encoded}#Intent;scheme=https;package=app.phantom;S.browser_fallback_url=${encodeURIComponent(PLAY.phantom)};end`,
-      tokenpocket: `intent://open?params=${encodeURIComponent(JSON.stringify({ url: PAGE, chain: 'ETH' }))}#Intent;scheme=tpdapp;package=vip.mytokenpocket;S.browser_fallback_url=${encodeURIComponent(PLAY.tokenpocket)};end`,
+      metamask: `intent://link.metamask.io/dapp/${stripped('metamask')}#Intent;scheme=https;package=io.metamask;S.browser_fallback_url=${encodeURIComponent(PLAY.metamask)};end`,
+      coinbase: `intent://go.cb-w.com/dapp?cb_url=${encoded('coinbase')}#Intent;scheme=https;package=org.toshi;S.browser_fallback_url=${encodeURIComponent(PLAY.coinbase)};end`,
+      okx: `intent://wallet/dapp/url?dappUrl=${encoded('okx')}#Intent;scheme=okx;package=com.okx.wallet;S.browser_fallback_url=${encodeURIComponent(PLAY.okx)};end`,
+      bitget: `intent://bkcode.vip?action=dapp&url=${encoded('bitget')}#Intent;scheme=https;package=com.bitkeep.wallet;S.browser_fallback_url=${encodeURIComponent(PLAY.bitget)};end`,
+      phantom: `intent://phantom.com/ul/browse/${encoded('phantom')}?ref=${encoded('phantom')}#Intent;scheme=https;package=app.phantom;S.browser_fallback_url=${encodeURIComponent(PLAY.phantom)};end`,
+      tokenpocket: `intent://open?params=${encodeURIComponent(JSON.stringify({ url: target('tokenpocket'), chain: 'ETH' }))}#Intent;scheme=tpdapp;package=vip.mytokenpocket;S.browser_fallback_url=${encodeURIComponent(PLAY.tokenpocket)};end`,
     }
     for (const [id, expected] of Object.entries(chrome)) {
       assert.equal(href(id, UA.androidChrome), expected, id + ' chrome')
     }
 
-    assert.equal(href('metamask', UA.firefox), `metamask://dapp/${stripped}`)
-    assert.equal(href('okx', UA.firefox), `okx://wallet/dapp/url?dappUrl=${encoded}`)
-    assert.equal(href('bitget', UA.firefox), `bitkeep://bkconnect?action=dapp&url=${encoded}`)
-    assert.equal(href('tokenpocket', UA.firefox), `tpdapp://open?params=${encodeURIComponent(JSON.stringify({ url: PAGE, chain: 'ETH' }))}`)
-    // Coinbase y Phantom no tienen un esquema nativo documentado para el dapp: enlace universal.
-    assert.equal(href('coinbase', UA.firefox), `https://go.cb-w.com/dapp?cb_url=${encoded}`)
-    assert.equal(href('phantom', UA.firefox), `https://phantom.com/ul/browse/${encoded}?ref=${encoded}`)
+    assert.equal(href('metamask', UA.firefox), `metamask://dapp/${stripped('metamask')}`)
+    assert.equal(href('okx', UA.firefox), `okx://wallet/dapp/url?dappUrl=${encoded('okx')}`)
+    assert.equal(href('bitget', UA.firefox), `bitkeep://bkconnect?action=dapp&url=${encoded('bitget')}`)
+    assert.equal(href('tokenpocket', UA.firefox), `tpdapp://open?params=${encodeURIComponent(JSON.stringify({ url: target('tokenpocket'), chain: 'ETH' }))}`)
+    assert.equal(href('coinbase', UA.firefox), `https://go.cb-w.com/dapp?cb_url=${encoded('coinbase')}`)
+    assert.equal(href('phantom', UA.firefox), `https://phantom.com/ul/browse/${encoded('phantom')}?ref=${encoded('phantom')}`)
 
-    assert.equal(href('metamask', UA.iosSafari), `https://link.metamask.io/dapp/${stripped}`)
-    assert.equal(href('coinbase', UA.iosSafari), `https://go.cb-w.com/dapp?cb_url=${encoded}`)
+    assert.equal(href('metamask', UA.iosSafari), `https://link.metamask.io/dapp/${stripped('metamask')}`)
+    assert.equal(href('coinbase', UA.iosSafari), `https://go.cb-w.com/dapp?cb_url=${encoded('coinbase')}`)
   })
 })

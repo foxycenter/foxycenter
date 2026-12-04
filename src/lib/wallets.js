@@ -9,15 +9,15 @@
 import {
   androidIntent,
   detectEnvironment,
-  detectWalletDappBrowser,
   isAndroid,
   isIOS,
   isMobile,
   linkStrategy,
   readUserAgent,
 } from './browsers.js'
+import { detectWalletDappBrowser, withConnectParam } from './injected.js'
 
-export { isAndroid, isIOS, isMobile, detectEnvironment, detectWalletDappBrowser, linkStrategy, readUserAgent }
+export { isAndroid, isIOS, isMobile, detectEnvironment, detectWalletDappBrowser, linkStrategy, readUserAgent, withConnectParam }
 
 export function appUrl() {
   if (typeof window === 'undefined') return 'https://foxycenter.org'
@@ -152,25 +152,25 @@ function tokenPocketLinks(url) {
 }
 
 function metamaskDeepLink(url, ua) {
-  return pickLink(metamaskLinks(url), ua)
+  return pickLink(metamaskLinks(withConnectParam(url, 'metamask')), ua)
 }
 function trustDeepLink(url, ua) {
-  return pickLink(trustLinks(url), ua)
+  return pickLink(trustLinks(withConnectParam(url, 'trust')), ua)
 }
 function coinbaseDeepLink(url, ua) {
-  return pickLink(coinbaseLinks(url), ua)
+  return pickLink(coinbaseLinks(withConnectParam(url, 'coinbase')), ua)
 }
 function okxDeepLink(url, ua) {
-  return pickLink(okxLinks(url), ua)
+  return pickLink(okxLinks(withConnectParam(url, 'okx')), ua)
 }
 function bitgetDeepLink(url, ua) {
-  return pickLink(bitgetLinks(url), ua)
+  return pickLink(bitgetLinks(withConnectParam(url, 'bitget')), ua)
 }
 function phantomDeepLink(url, ua) {
-  return pickLink(phantomLinks(url), ua)
+  return pickLink(phantomLinks(withConnectParam(url, 'phantom')), ua)
 }
 function tokenPocketDeepLink(url, ua) {
-  return pickLink(tokenPocketLinks(url), ua)
+  return pickLink(tokenPocketLinks(withConnectParam(url, 'tokenpocket')), ua)
 }
 
 export const KNOWN_WALLETS = [

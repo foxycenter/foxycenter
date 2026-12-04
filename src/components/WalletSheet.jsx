@@ -3,14 +3,13 @@ import { useConnect, useConnectors } from 'wagmi'
 import { WALLETCONNECT_PROJECT_ID } from '../wagmi.js'
 import {
   detectEnvironment,
-  detectWalletDappBrowser,
-  isInAppBrowser,
   isMobile,
   copyText,
   openInChromeHref,
   isAndroid,
 } from '../lib/browsers.js'
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
+import { hasInjectedProvider, shouldTreatAsInApp } from '../lib/injected.js'
 import InAppBrowserBanner from './InAppBrowserBanner.jsx'
 
 export { appUrl }
@@ -19,22 +18,18 @@ export function isMobileBrowser() {
   return isMobile()
 }
 
-export function hasInjectedProvider() {
-  return typeof window !== 'undefined' && Boolean(window.ethereum)
-}
+export { hasInjectedProvider }
 
 const FALLBACK_MS = 2000
 
-export default function WalletSheet({ open, onClose }) {
+export default function WalletSheet({ open, onClose, autoConnect }) {
   const connectors = useConnectors()
   const { connect, isPending, error, variables } = useConnect()
   const url = typeof window !== 'undefined' ? appUrl() : 'https://foxycenter.org'
+  const auto = autoConnect || {}
   const env = useMemo(() => detectEnvironment(), [])
-  const inApp = env.kind === 'inapp' || isInAppBrowser()
-  const walletBrowserId = useMemo(
-    () => detectWalletDappBrowser(undefined, typeof window !== 'undefined' ? window.ethereum : undefined),
-    [],
-  )
+  const walletBrowserId = auto.walletId
+  const inApp = !walletBrowserId && (env.kind === 'inapp' || shouldTreatAsInApp())
   const [fallback, setFallback] = useState(null)
   const [copied, setCopied] = useState(false)
   const pendingTimer = useRef(null)
@@ -178,8 +173,12 @@ export default function WalletSheet({ open, onClose }) {
                   className="sheet-item"
                   disabled={isPending || blockedInApp || (!detected && !inThisWallet && !hasDeepLink && !canInstall)}
                   onClick={() => {
-                    if (detected || inThisWallet) {
-                      if (wallet.connector) connectWith(wallet.connector)
+                    const injectedNow = Boolean(wallet.connector) || inThisWallet || hasInjectedProvider()
+                    // Dentro de la app, o si hay provider inyectado, pedimos permiso (nunca un deep link).
+                    if (injectedNow || walletBrowserId) {
+                      const connector = wallet.connector || auto.connector
+                      if (connector) connectWith(connector)
+                      else if (auto.connectInWallet) auto.connectInWallet()
                       return
                     }
                     if (inApp) return

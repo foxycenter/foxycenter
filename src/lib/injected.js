@@ -1,0 +1,177 @@
+// Detección del provider inyectado (navegador dapp) y espera si llega tarde.
+import { detectEnvironment, readUserAgent } from './browsers.js'
+
+export const CONNECT_WALLET_IDS = [
+  'trust',
+  'metamask',
+  'okx',
+  'coinbase',
+  'bitget',
+  'tokenpocket',
+  'phantom',
+]
+
+export const WALLET_LABELS = {
+  trust: 'Trust',
+  metamask: 'MetaMask',
+  okx: 'OKX',
+  coinbase: 'Coinbase Wallet',
+  bitget: 'Bitget',
+  tokenpocket: 'TokenPocket',
+  phantom: 'Phantom',
+}
+
+export function withConnectParam(url, walletId) {
+  if (!url || !walletId) return url
+  try {
+    const parsed = new URL(url)
+    parsed.searchParams.set('connect', walletId)
+    return parsed.toString()
+  } catch {
+    const join = String(url).includes('?') ? '&' : '?'
+    return `${url}${join}connect=${encodeURIComponent(walletId)}`
+  }
+}
+
+export function readConnectQuery(search) {
+  const raw = search ?? (typeof window !== 'undefined' ? window.location.search : '')
+  const value = new URLSearchParams(String(raw || '').replace(/^\?/, '')).get('connect')
+  return CONNECT_WALLET_IDS.includes(value) ? value : null
+}
+
+function uniqueProviders(list) {
+  const seen = new Set()
+  const out = []
+  for (const provider of list) {
+    if (!provider || seen.has(provider)) continue
+    seen.add(provider)
+    out.push(provider)
+  }
+  return out
+}
+
+export function listInjectedProviders(ethereum) {
+  if (typeof window === 'undefined' && !ethereum) return []
+  const list = []
+  const eth = ethereum ?? (typeof window !== 'undefined' ? window.ethereum : undefined)
+  if (eth?.providers && Array.isArray(eth.providers)) list.push(...eth.providers)
+  else if (eth) list.push(eth)
+  if (typeof window !== 'undefined') {
+    const tw = window.trustwallet
+    if (tw?.ethereum) list.push(tw.ethereum)
+    else if (tw) list.push(tw)
+    if (window.okxwallet) list.push(window.okxwallet)
+    if (window.bitkeep?.ethereum) list.push(window.bitkeep.ethereum)
+    else if (window.bitkeep) list.push(window.bitkeep)
+    if (window.tokenpocket) list.push(window.tokenpocket)
+    if (window.phantom?.ethereum) list.push(window.phantom.ethereum)
+    if (window.coinbaseWalletExtension) list.push(window.coinbaseWalletExtension)
+  }
+  return uniqueProviders(list)
+}
+
+export function identifyProvider(provider) {
+  if (!provider) return null
+  if (provider.isTrust || provider.isTrustWallet) return 'trust'
+  if (provider.isOkxWallet || provider.isOKExWallet) return 'okx'
+  if (provider.isBitKeep || provider.isBitget || provider.isBitGet) return 'bitget'
+  if (provider.isTokenPocket) return 'tokenpocket'
+  if (provider.isCoinbaseWallet || provider.isCoinbaseBrowser) return 'coinbase'
+  if (provider.isPhantom) return 'phantom'
+  if (provider.isMetaMask && !provider.isBraveWallet && !provider.isRabby) return 'metamask'
+  return null
+}
+
+export function detectWalletDappBrowser(ua, ethereum) {
+  const hinted = readConnectQuery()
+  const env = detectEnvironment(ua)
+  if (env.kind === 'wallet' && env.walletId) return env.walletId
+
+  const providers = listInjectedProviders(ethereum)
+  for (const provider of providers) {
+    const id = identifyProvider(provider)
+    if (id) return id
+  }
+  if (hinted) return hinted
+  return null
+}
+
+export function providerForWallet(walletId, ethereum) {
+  const providers = listInjectedProviders(ethereum)
+  if (walletId) {
+    const match = providers.find((provider) => identifyProvider(provider) === walletId)
+    if (match) return match
+  }
+  if (walletId === 'trust' && typeof window !== 'undefined') {
+    return window.trustwallet?.ethereum || window.trustwallet || providers[0] || null
+  }
+  return providers[0] || null
+}
+
+export function hasInjectedProvider(ethereum) {
+  return listInjectedProviders(ethereum).length > 0
+}
+
+// Espera hasta ~3s a que Trust (u otra app) inyecte el provider.
+// Escucha ethereum#initialized, EIP-6963 y un sondeo corto.
+export function waitForInjectedWallet({ timeout = 3000, prefer, ethereum } = {}) {
+  const snapshot = () => {
+    const id = detectWalletDappBrowser(undefined, ethereum) || prefer || null
+    const provider = providerForWallet(id, ethereum)
+    if (provider || id) return { id: id || identifyProvider(provider), provider }
+    return null
+  }
+
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve(snapshot())
+      return
+    }
+
+    const first = snapshot()
+    if (first?.provider) {
+      resolve(first)
+      return
+    }
+
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      window.removeEventListener('ethereum#initialized', onEvent)
+      window.removeEventListener('eip6963:announceProvider', onEvent)
+      clearInterval(poll)
+      clearTimeout(timer)
+      resolve(snapshot())
+    }
+
+    const onEvent = () => {
+      const info = snapshot()
+      if (info?.provider || info?.id) finish()
+    }
+
+    window.addEventListener('ethereum#initialized', onEvent)
+    window.addEventListener('eip6963:announceProvider', onEvent)
+    try {
+      window.dispatchEvent(new Event('eip6963:requestProvider'))
+    } catch {
+      // ignore
+    }
+
+    const poll = setInterval(() => {
+      const info = snapshot()
+      if (info?.provider || info?.id) finish()
+    }, 100)
+    const timer = setTimeout(finish, timeout)
+  })
+}
+
+export function shouldTreatAsInApp(ua, ethereum) {
+  if (readConnectQuery()) return false
+  if (detectWalletDappBrowser(ua, ethereum)) return false
+  return detectEnvironment(ua).kind === 'inapp'
+}
+
+export function walletLabel(id) {
+  return WALLET_LABELS[id] || 'tu billetera'
+}

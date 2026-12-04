@@ -85,7 +85,12 @@ export function detectEnvironment(ua) {
   let supportsIntent = false
   let walletId = row?.walletId ?? null
 
-  if (webView || (row && row.kind === 'inapp') || customTab) {
+  // El navegador dapp de una billetera a menudo parece un WebView ("; wv)").
+  // Hay que reconocerlo como billetera, no como visor in-app.
+  if (row && row.kind === 'wallet') {
+    kind = 'wallet'
+    supportsIntent = false
+  } else if (webView || (row && row.kind === 'inapp') || customTab) {
     kind = 'inapp'
     if (webView && (!row || row.kind === 'browser')) {
       id = id || 'webview'
@@ -95,9 +100,6 @@ export function detectEnvironment(ua) {
       id = 'custom-tab'
       label = 'navegador interno'
     }
-    supportsIntent = false
-  } else if (row && row.kind === 'wallet') {
-    kind = 'wallet'
     supportsIntent = false
   } else if (row) {
     kind = 'browser'
@@ -202,37 +204,4 @@ export async function copyText(text) {
   } catch {
     return false
   }
-}
-
-// Indicadores de que ya estamos dentro del navegador dapp de una billetera.
-const WALLET_PROVIDER_HINTS = [
-  { id: 'trust', flags: ['isTrust', 'isTrustWallet'] },
-  { id: 'okx', flags: ['isOkxWallet', 'isOKExWallet'] },
-  { id: 'bitget', flags: ['isBitKeep', 'isBitget', 'isBitGet'] },
-  { id: 'tokenpocket', flags: ['isTokenPocket'] },
-  { id: 'coinbase', flags: ['isCoinbaseWallet', 'isCoinbaseBrowser'] },
-  // MetaMask al final: otras apps a veces ponen isMetaMask = true.
-  { id: 'metamask', flags: ['isMetaMask'], exclude: ['isTrust', 'isTrustWallet', 'isOkxWallet', 'isOKExWallet', 'isBitKeep', 'isBitget', 'isTokenPocket', 'isCoinbaseWallet', 'isBraveWallet', 'isRabby'] },
-]
-
-function providerList(ethereum) {
-  if (!ethereum) return []
-  if (Array.isArray(ethereum.providers) && ethereum.providers.length) return ethereum.providers
-  return [ethereum]
-}
-
-export function detectWalletDappBrowser(ua, ethereum) {
-  const env = detectEnvironment(ua)
-  if (env.kind === 'wallet' && env.walletId) return env.walletId
-
-  const providers = providerList(ethereum)
-  for (const hint of WALLET_PROVIDER_HINTS) {
-    const hit = providers.some((provider) => {
-      if (!provider) return false
-      if (hint.exclude && hint.exclude.some((flag) => provider[flag])) return false
-      return hint.flags.some((flag) => provider[flag])
-    })
-    if (hit) return hint.id
-  }
-  return null
 }

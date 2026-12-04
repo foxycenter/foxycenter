@@ -4,7 +4,8 @@ import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
 import WalletSheet from './components/WalletSheet.jsx'
 import InAppBrowserBanner from './components/InAppBrowserBanner.jsx'
-import { isInAppBrowser } from './lib/browsers.js'
+import { shouldTreatAsInApp } from './lib/injected.js'
+import { useWalletAutoConnect } from './lib/useWalletAutoConnect.js'
 import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
@@ -37,6 +38,7 @@ export default function App() {
   const { data: walletClient } = useWalletClient()
   const { switchChainAsync } = useSwitchChain()
   const { disconnect } = useDisconnect()
+  const autoConnect = useWalletAutoConnect()
 
   const [integratorId, setIntegratorId] = useState(null)
   const [configLoaded, setConfigLoaded] = useState(false)
@@ -163,7 +165,8 @@ export default function App() {
     setError('')
     if (needsEvmWallet && !isConnected) {
       setError('Conecta tu billetera para continuar.')
-      setWalletOpen(true)
+      if (autoConnect.inWallet) autoConnect.connectInWallet()
+      else setWalletOpen(true)
       return
     }
     if (validation) {
@@ -262,7 +265,8 @@ export default function App() {
 
   const quoteIsPsbt = quote?.privacy && isBtcPsbtDeposit(quote.deposit)
 
-  const inAppBrowser = isInAppBrowser()
+  const inAppBrowser = shouldTreatAsInApp() && !autoConnect.inWallet
+
 
   return (
     <div className="page">
@@ -280,6 +284,15 @@ export default function App() {
             <button type="button" className="btn btn-wallet is-connected" onClick={() => disconnect()} title="Desconectar">
               {shortAddress(address, 4)}
             </button>
+          ) : autoConnect.inWallet ? (
+            <button
+              type="button"
+              className="btn btn-wallet is-cta"
+              onClick={autoConnect.connectInWallet}
+              disabled={autoConnect.isPending}
+            >
+              {autoConnect.isPending ? 'Conectando…' : `Conectar con ${autoConnect.shortName}`}
+            </button>
           ) : (
             <button type="button" className="btn btn-wallet is-cta" onClick={() => setWalletOpen(true)}>
               Conectar billetera
@@ -287,6 +300,19 @@ export default function App() {
           )}
         </div>
       </header>
+      {autoConnect.inWallet && !isConnected && (
+        <div className="inwallet-connect">
+          <button
+            type="button"
+            className="btn btn-wallet is-cta inwallet-connect-btn"
+            onClick={autoConnect.connectInWallet}
+            disabled={autoConnect.isPending}
+          >
+            {autoConnect.isPending ? 'Conectando…' : `Conectar con ${autoConnect.shortName}`}
+          </button>
+          <p className="inwallet-connect-hint">Confirma el aviso en la app para conectar tu billetera.</p>
+        </div>
+      )}
 
       <main className="main">
         {step === 'form' && (
@@ -511,7 +537,7 @@ export default function App() {
         onSelect={(item) => setDestKey(item.key)}
         onClose={() => setPicker(null)}
       />
-      <WalletSheet open={walletOpen} onClose={() => setWalletOpen(false)} />
+      <WalletSheet open={walletOpen} onClose={() => setWalletOpen(false)} autoConnect={autoConnect} />
     </div>
   )
 }
