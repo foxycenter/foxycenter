@@ -1,4 +1,6 @@
 import { formatUnitsTrim, formatUsdcAmount, formatExpiry, secondsUntil, shortAddress } from '../lib/format.js'
+import { formatUsdc } from '@silentswap/sdk'
+import { scaleDecimals } from '../lib/swap.js'
 
 function Row({ label, value, strong, hint }) {
   return (
@@ -12,29 +14,55 @@ function Row({ label, value, strong, hint }) {
   )
 }
 
-// Pantalla de revisión confiable: muestra salidas, activos, comisiones y vencimiento
-// ANTES de llamar a placeOrder.
+function destCostFromQuote(quote) {
+  if (!quote?.privacy || !quote.dest) return null
+  const symbol = String(quote.dest.assetSymbol ?? '').toUpperCase()
+  if (symbol === 'USDC') {
+    const expected18 = scaleDecimals(quote.dest.expectedDestAmount ?? '0', quote.dest.assetDecimals, 18)
+    const cost = BigInt(quote.payoutAmount ?? '0') - expected18
+    if (cost > 0n) return `${formatUsdcAmount(cost.toString())} USDC`
+    return null
+  }
+  if (quote.dest.destGasUsd != null && Number(quote.dest.destGasUsd) > 0) {
+    return `≈ $${Number(quote.dest.destGasUsd).toFixed(2)}`
+  }
+  if (quote.dest.destQuoteUsd != null) {
+    const payoutUsd = Number(formatUsdc(quote.payoutAmount ?? '0'))
+    const cost = payoutUsd - Number(quote.dest.destQuoteUsd)
+    if (cost > 0.004) return `≈ $${cost.toFixed(2)}`
+  }
+  return null
+}
+
+// Pantalla de revisión confiable: muestra lo que recibe el destinatario, el total
+// que pagas, las comisiones y el vencimiento ANTES de llamar a placeOrder.
 export default function Review({ quote, meta, onBack, onConfirm, placing, error, tick }) {
   void tick
   const privacy = quote.privacy
   const remaining = privacy ? secondsUntil(quote.expiresAt) : null
   const expired = remaining !== null && remaining <= 0
+  const btcSource = meta.sourceChain.kind === 'btc'
+  const destCost = destCostFromQuote(quote)
 
-  let sendText = ''
+  let payText = ''
   let receiveText = ''
+  let minText = null
   if (privacy) {
     if (quote.sourceInput) {
-      sendText = `${formatUnitsTrim(quote.sourceInput.amount, quote.sourceInput.decimals, 8)} ${quote.sourceInput.asset}`
-    } else if (meta.sourceChain.kind === 'btc') {
-      sendText = `${meta.sourceAmount} BTC`
+      payText = `${formatUnitsTrim(quote.sourceInput.amount, quote.sourceInput.decimals, 8)} ${quote.sourceInput.asset}`
+    } else if (btcSource) {
+      payText = `${meta.sourceAmount} BTC`
+    } else {
+      payText = `${formatUsdcAmount(quote.amount)} USDC`
     }
     if (quote.dest) {
       receiveText = `${formatUnitsTrim(quote.dest.expectedDestAmount, quote.dest.assetDecimals, 8)} ${quote.dest.assetSymbol}`
+      minText = `${formatUnitsTrim(quote.dest.minDestAmount, quote.dest.assetDecimals, 8)} ${quote.dest.assetSymbol}`
     } else {
       receiveText = `${formatUsdcAmount(quote.payoutAmount)} USDC`
     }
   } else {
-    sendText = `${quote.inputFormatted} ${meta.sourceToken.symbol}`
+    payText = `${quote.inputFormatted} ${meta.sourceToken.symbol}`
     receiveText = `${quote.outputFormatted} ${meta.destination.symbol}`
   }
 
@@ -43,7 +71,7 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
         service: formatUsdcAmount(quote.serviceFee ?? '0'),
         integrator: formatUsdcAmount(quote.integratorFee ?? '0'),
       }
-    : null
+    : quote.fees ?? null
 
   return (
     <section className="card review" aria-labelledby="review-title">
@@ -56,15 +84,15 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
 
       <div className="review-summary">
         <div className="review-leg">
-          <span className="leg-label">Envías</span>
-          <span className="leg-amount">{sendText}</span>
-          <span className="leg-chain">{meta.sourceChain.name}</span>
+          <span className="leg-label">Recibe el destinatario {btcSource ? '(estimado)' : ''}</span>
+          <span className="leg-amount accent">{receiveText}</span>
+          <span className="leg-chain">{meta.destination.chainName}</span>
         </div>
         <div className="review-arrow" aria-hidden="true">↓</div>
         <div className="review-leg">
-          <span className="leg-label">Recibe el destinatario {privacy && meta.sourceChain.kind === 'btc' ? '(estimado)' : ''}</span>
-          <span className="leg-amount accent">{receiveText}</span>
-          <span className="leg-chain">{meta.destination.chainName}</span>
+          <span className="leg-label">Tú pagas en total</span>
+          <span className="leg-amount">{payText}</span>
+          <span className="leg-chain">{meta.sourceChain.name}</span>
         </div>
       </div>
 
@@ -77,14 +105,16 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
             <Row
               label="Comisión de integración"
               value={`${fees.integrator} USDC`}
-              hint={meta.sourceChain.kind === 'btc' ? 'No aplica a depósitos de Bitcoin' : undefined}
+              hint={btcSource ? 'No aplica a depósitos de Bitcoin' : undefined}
             />
-            {quote.dest && (
+            {destCost && (
               <Row
-                label="Mínimo a recibir"
-                value={`${formatUnitsTrim(quote.dest.minDestAmount, quote.dest.assetDecimals, 8)} ${quote.dest.assetSymbol}`}
+                label="Costo de puente y red"
+                value={destCost}
+                hint="Incluido en el total que pagas; no es una comisión de FoxySwap."
               />
             )}
+            {minText && <Row label="Mínimo a recibir" value={minText} hint="Piso de la cotización si el puente varía." />}
             <Row
               label="Vence"
               value={formatExpiry(quote.expiresAt)}
@@ -92,10 +122,24 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
             />
           </>
         )}
-        {!privacy && quote.fees && (
-          <Row label="Comisiones de red y ruta (aprox.)" value={`$${Number(quote.fees.totalFeeUsd ?? 0).toFixed(2)}`} />
+        {!privacy && fees && (
+          <>
+            <Row label="Comisiones de red y ruta (aprox.)" value={`$${Number(fees.totalFeeUsd ?? 0).toFixed(2)}`} />
+            {(fees.bridgeUsd > 0 || fees.destinationGasUsd > 0 || fees.gasUsd > 0) && (
+              <Row
+                label="Detalle de red"
+                value={`Puente $${Number(fees.bridgeUsd ?? 0).toFixed(2)} · Destino $${Number(fees.destinationGasUsd ?? 0).toFixed(2)} · Gas $${Number(fees.gasUsd ?? 0).toFixed(2)}`}
+              />
+            )}
+          </>
         )}
       </div>
+
+      {btcSource && (
+        <p className="fine-print">
+          Con Bitcoin como origen la cotización es por el monto que envías, no por un monto exacto de destino. Lo que recibe el destinatario es un estimado.
+        </p>
+      )}
 
       <div className="warning" role="note">
         <strong>Atención:</strong> los swaps usan fondos reales. Revisa el destinatario, los montos y las comisiones antes de firmar. Las transacciones en blockchain no se pueden revertir.

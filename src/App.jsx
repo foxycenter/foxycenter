@@ -15,7 +15,7 @@ import {
 } from './lib/chains.js'
 import { loadIntegratorConfig } from './lib/config.js'
 import { connectBitcoinWallet, detectBitcoinWallet, isLikelyBitcoinAddress } from './lib/bitcoin.js'
-import { buildQuoteRequest, createClient, isValidEvmAddress } from './lib/swap.js'
+import { createClient, isValidEvmAddress, requestQuote } from './lib/swap.js'
 import { translateError } from './lib/errors.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
 import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress } from './lib/format.js'
@@ -122,11 +122,11 @@ export default function App() {
     }
   }, [step, order, integratorId])
 
-  const amountMode = !privacy || isBtcSource ? 'input' : 'receive'
+  const amountMode = isBtcSource ? 'input' : 'receive'
   const amountLabel =
     amountMode === 'receive'
-      ? 'Cantidad que recibe el destinatario (USDC)'
-      : `Cantidad que envías (${isBtcSource ? 'BTC' : sourceToken?.symbol ?? ''})`
+      ? `Cantidad que recibe el destinatario (${destination.symbol})`
+      : 'Cantidad que envías (BTC)'
 
   const needsEvmWallet = !isBtcSource
   const mobile = isMobileBrowser()
@@ -175,17 +175,16 @@ export default function App() {
         btcAddress: isBtcSource ? btcSender.trim() : undefined,
       })
       const inputAddress = isBtcSource ? btcSender.trim() : address
-      const req = buildQuoteRequest({
+      const q = await requestQuote({
+        client,
         privacy,
         sourceChain,
         sourceToken,
-        sourceAmount: amount,
-        receiveUsdc: amount,
+        amount,
         destination,
         recipient: recipient.trim(),
         inputAddress,
       })
-      const q = await client.quote(req)
       setQuote(q)
       setStep('review')
     } catch (err) {
@@ -277,7 +276,8 @@ export default function App() {
             </button>
           ) : (
             <button type="button" className="btn btn-wallet" onClick={() => setWalletOpen(true)}>
-              Conectar billetera
+              <span className="wallet-label-full">Conectar billetera</span>
+              <span className="wallet-label-short">Conectar</span>
             </button>
           )}
         </div>
@@ -343,7 +343,14 @@ export default function App() {
                   autoComplete="off"
                 />
                 {amountMode === 'receive' && (
-                  <p className="fine-print">Con PRIVATE activado indicas cuánto recibe el destinatario. En la revisión verás cuánto envías y las comisiones.</p>
+                  <p className="fine-print">
+                    Indicas cuánto recibe el destinatario. En la revisión verás el total que pagas, con comisiones y costos de red.
+                  </p>
+                )}
+                {amountMode === 'input' && (
+                  <p className="fine-print">
+                    Con Bitcoin como origen no se puede fijar un monto exacto de destino: escribes lo que envías y en la revisión verás un estimado de lo que llega.
+                  </p>
                 )}
               </div>
 
