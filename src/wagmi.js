@@ -1,8 +1,12 @@
 import { createConfig, http, injected } from 'wagmi'
+import { walletConnect } from 'wagmi/connectors'
 import { getEvmViemChains } from './lib/chains.js'
 import { getRequestProvider } from './lib/injected.js'
+import { REOWN_PROJECT_ID } from './lib/walletconnect.js'
 
 const chains = getEvmViemChains()
+
+export const WALLETCONNECT_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || REOWN_PROJECT_ID
 
 // Incluye window.trustwallet, no solo window.ethereum (Trust a veces no
 // asigna ethereum a tiempo o lo deja en trustwallet).
@@ -22,11 +26,27 @@ const connectors = [
   }),
 ]
 
+if (WALLETCONNECT_PROJECT_ID) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://foxycenter.org'
+  connectors.push(
+    walletConnect({
+      projectId: WALLETCONNECT_PROJECT_ID,
+      // Sin el modal de Reown: FoxySwap usa su propia lista de billeteras,
+      // abre la app con el enlace WC (móvil) o muestra su propio QR (escritorio).
+      showQrModal: false,
+      metadata: {
+        name: 'FoxySwap',
+        description: 'Swap privado entre cadenas',
+        url: origin,
+        icons: [`${origin}/brand/foxy-head-180.png`],
+      },
+    }),
+  )
+}
+
 export const wagmiConfig = createConfig({
   chains,
   connectors,
   multiInjectedProviderDiscovery: true,
   transports: Object.fromEntries(chains.map((c) => [c.id, http()])),
 })
-
-export const WALLETCONNECT_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || ''
