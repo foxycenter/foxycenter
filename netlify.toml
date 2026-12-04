@@ -4,3 +4,11 @@
 
 [build.environment]
   NODE_VERSION = "20"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[edge_functions]]
+  path = "/api/silentswap/*"
+  function = "silentswap-proxy"
