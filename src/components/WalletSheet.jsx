@@ -11,6 +11,7 @@ import {
 } from '../lib/browsers.js'
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
 import { supportsWalletConnectLink, walletConnectDeepLink } from '../lib/walletconnect.js'
+import { markWalletConnectPairingStarted } from '../lib/walletConnectResume.js'
 import {
   describeEnvironment,
   describeProviders,
@@ -185,6 +186,9 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     if (wcPending.current) return
     const attempt = ++wcAttempt.current
     wcPending.current = true
+    // Marca el inicio del emparejamiento: si Chrome recarga la pestaña mientras
+    // el usuario aprueba en la billetera, al volver se recupera la sesión aprobada.
+    markWalletConnectPairingStarted()
     wcUriRef.current = ''
     connect(
       { connector: wcConnector },

@@ -6,6 +6,7 @@ import WalletSheet from './components/WalletSheet.jsx'
 import InAppBrowserBanner from './components/InAppBrowserBanner.jsx'
 import { shouldTreatAsInApp } from './lib/injected.js'
 import { useWalletAutoConnect } from './lib/useWalletAutoConnect.js'
+import { useWalletConnectResume } from './lib/useWalletConnectResume.js'
 import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
@@ -39,6 +40,7 @@ export default function App() {
   const { switchChainAsync } = useSwitchChain()
   const { disconnect } = useDisconnect()
   const autoConnect = useWalletAutoConnect()
+  useWalletConnectResume()
 
   const [integratorId, setIntegratorId] = useState(null)
   const [configLoaded, setConfigLoaded] = useState(false)
