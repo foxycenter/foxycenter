@@ -34,11 +34,19 @@ if (WALLETCONNECT_PROJECT_ID) {
       // Sin el modal de Reown: FoxySwap usa su propia lista de billeteras,
       // abre la app con el enlace WC (móvil) o muestra su propio QR (escritorio).
       showQrModal: false,
+      // Evita que wagmi borre una sesión WalletConnect ya aprobada al volver a
+      // la página (móvil) si la lista de cadenas "solicitadas" no coincide.
+      isNewChainsStale: false,
       metadata: {
         name: 'FoxySwap',
         description: 'Swap privado entre cadenas',
         url: origin,
         icons: [`${origin}/brand/foxy-head-180.png`],
+        // Ayuda a que la billetera sepa a dónde volver (no siempre lo respeta en Android).
+        redirect: {
+          native: 'https://foxycenter.org',
+          universal: 'https://foxycenter.org',
+        },
       },
     }),
   )
