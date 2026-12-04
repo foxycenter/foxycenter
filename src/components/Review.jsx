@@ -49,7 +49,7 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
   let minText = null
   if (privacy) {
     if (quote.sourceInput) {
-      payText = `${formatUnitsTrim(quote.sourceInput.amount, quote.sourceInput.decimals, 8)} ${quote.sourceInput.asset}`
+      payText = `${formatUnitsTrim(quote.sourceInput.amount, quote.sourceInput.decimals, 6)} ${quote.sourceInput.asset}`
     } else if (btcSource) {
       payText = `${meta.sourceAmount} BTC`
     } else {
@@ -107,14 +107,8 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
               value={`${fees.integrator} USDC`}
               hint={btcSource ? 'No aplica a depósitos de Bitcoin' : undefined}
             />
-            {destCost && (
-              <Row
-                label="Costo de puente y red"
-                value={destCost}
-                hint="Incluido en el total que pagas; no es una comisión de FoxySwap."
-              />
-            )}
-            {minText && <Row label="Mínimo a recibir" value={minText} hint="Piso de la cotización si el puente varía." />}
+            {destCost && <Row label="Costo de puente y red" value={destCost} />}
+            {minText && <Row label="Mínimo a recibir" value={minText} />}
             <Row
               label="Vence"
               value={formatExpiry(quote.expiresAt)}
