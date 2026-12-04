@@ -9,7 +9,7 @@ import {
   isAndroid,
 } from '../lib/browsers.js'
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
-import { hasInjectedProvider, shouldTreatAsInApp } from '../lib/injected.js'
+import { describeProviders, getRequestProvider, hasInjectedProvider, requestAccounts, shouldTreatAsInApp } from '../lib/injected.js'
 import InAppBrowserBanner from './InAppBrowserBanner.jsx'
 
 export { appUrl }
@@ -32,6 +32,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   const inApp = !walletBrowserId && (env.kind === 'inapp' || shouldTreatAsInApp())
   const [fallback, setFallback] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [connectError, setConnectError] = useState('')
   const pendingTimer = useRef(null)
 
   useEffect(() => {
@@ -172,13 +173,24 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                   type="button"
                   className="sheet-item"
                   disabled={isPending || blockedInApp || (!detected && !inThisWallet && !hasDeepLink && !canInstall)}
-                  onClick={() => {
-                    const injectedNow = Boolean(wallet.connector) || inThisWallet || hasInjectedProvider()
-                    // Dentro de la app, o si hay provider inyectado, pedimos permiso (nunca un deep link).
-                    if (injectedNow || walletBrowserId) {
-                      const connector = wallet.connector || auto.connector
-                      if (connector) connectWith(connector)
-                      else if (auto.connectInWallet) auto.connectInWallet()
+                  onClick={async () => {
+                    // Si hay cualquier provider inyectado, pedimos cuentas aquí mismo.
+                    // Nunca un deep link (eso reabre la app y no muestra el aviso).
+                    const provider = getRequestProvider(wallet.id) || getRequestProvider()
+                    if (provider || inThisWallet || walletBrowserId || hasInjectedProvider()) {
+                      setConnectError('')
+                      const target = provider || getRequestProvider(wallet.id) || getRequestProvider()
+                      if (!target) {
+                        setConnectError(`No se encontró la billetera inyectada. ${describeProviders()}`)
+                        return
+                      }
+                      try {
+                        await requestAccounts(target)
+                        const connector = wallet.connector || auto.connector
+                        if (connector) connectWith(connector)
+                      } catch (err) {
+                        setConnectError(err?.message || `No se pudo conectar. ${describeProviders()}`)
+                      }
                       return
                     }
                     if (inApp) return
@@ -218,11 +230,13 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
           </li>
         </ul>
 
-        {error && (
-          <p className="error-text">
-            {error?.code === 4001 || /reject/i.test(error?.message ?? '')
-              ? 'Cancelaste la conexión en tu billetera.'
-              : 'No se pudo conectar la billetera. Intenta de nuevo.'}
+        {(connectError || auto.connectError || error) && (
+          <p className="error-text" role="alert">
+            {connectError
+              || auto.connectError
+              || (error?.code === 4001 || /reject/i.test(error?.message ?? '')
+                ? 'Cancelaste la conexión en tu billetera.'
+                : error?.message || 'No se pudo conectar la billetera. Intenta de nuevo.')}
           </p>
         )}
         <p className="fine-print">FoxySwap nunca pide tu frase semilla ni tus claves privadas.</p>

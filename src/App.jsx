@@ -311,6 +311,9 @@ export default function App() {
             {autoConnect.isPending ? 'Conectando…' : `Conectar con ${autoConnect.shortName}`}
           </button>
           <p className="inwallet-connect-hint">Confirma el aviso en la app para conectar tu billetera.</p>
+          {autoConnect.connectError && (
+            <p className="error-text" role="alert">{autoConnect.connectError}</p>
+          )}
         </div>
       )}
 

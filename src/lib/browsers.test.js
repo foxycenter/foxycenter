@@ -8,7 +8,7 @@ import {
   openInChromeHref,
 } from './browsers.js'
 import { KNOWN_WALLETS, PLAY } from './wallets.js'
-import { detectWalletDappBrowser, identifyProvider, waitForInjectedWallet, withConnectParam } from './injected.js'
+import { detectWalletDappBrowser, getRequestProvider, identifyProvider, requestAccounts, waitForInjectedWallet, withConnectParam } from './injected.js'
 
 const PAGE = 'https://deploy-preview-2--foxycenter.netlify.app'
 
@@ -133,6 +133,25 @@ describe('injected provider detection', () => {
     const result = await waitForInjectedWallet({ timeout: 50, ethereum: { isTrust: true, isTrustWallet: true } })
     assert.equal(result.id, 'trust')
     assert.equal(result.provider.isTrust, true)
+  })
+
+  it('requestAccounts calls eth_requestAccounts on the provider', async () => {
+    const calls = []
+    const provider = {
+      isTrust: true,
+      request: async (args) => {
+        calls.push(args)
+        return ['0xabc']
+      },
+    }
+    const accounts = await requestAccounts(provider)
+    assert.deepEqual(accounts, ['0xabc'])
+    assert.deepEqual(calls, [{ method: 'eth_requestAccounts' }])
+    assert.equal(identifyProvider(getRequestProvider('trust', provider)), 'trust')
+  })
+
+  it('requestAccounts surfaces a visible error when request is missing', async () => {
+    await assert.rejects(() => requestAccounts({ isTrust: true }), /no permite pedir cuentas|No se encontró/i)
   })
 })
 

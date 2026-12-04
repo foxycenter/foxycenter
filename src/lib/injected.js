@@ -175,3 +175,63 @@ export function shouldTreatAsInApp(ua, ethereum) {
 export function walletLabel(id) {
   return WALLET_LABELS[id] || 'tu billetera'
 }
+
+export function getRequestProvider(prefer, ethereum) {
+  const preferred = prefer ? providerForWallet(prefer, ethereum) : null
+  const extras = typeof window === 'undefined'
+    ? []
+    : [
+        window.trustwallet?.ethereum,
+        window.trustwallet,
+        window.okxwallet,
+        window.bitkeep?.ethereum,
+        window.bitkeep,
+        window.tokenpocket,
+        window.phantom?.ethereum,
+        window.coinbaseWalletExtension,
+        window.ethereum,
+      ]
+  const list = [preferred, ...listInjectedProviders(ethereum), ...extras].filter(Boolean)
+  return list.find((provider) => typeof provider.request === 'function' || typeof provider.enable === 'function') || null
+}
+
+export function describeProviders() {
+  if (typeof window === 'undefined') return 'sin window'
+  const eth = window.ethereum
+  const tw = window.trustwallet
+  const parts = [
+    `ethereum=${eth ? 'sí' : 'no'}`,
+    `ethereum.request=${typeof eth?.request}`,
+    `isTrust=${Boolean(eth?.isTrust || eth?.isTrustWallet)}`,
+    `trustwallet=${tw ? 'sí' : 'no'}`,
+    `trustwallet.request=${typeof tw?.request}`,
+    `trustwallet.ethereum=${tw?.ethereum ? 'sí' : 'no'}`,
+  ]
+  return parts.join(' · ')
+}
+
+export async function requestAccounts(provider) {
+  if (!provider) {
+    throw new Error(`No se encontró la billetera inyectada. ${describeProviders()}`)
+  }
+  try {
+    if (typeof provider.request === 'function') {
+      return await provider.request({ method: 'eth_requestAccounts' })
+    }
+    if (typeof provider.enable === 'function') {
+      return await provider.enable()
+    }
+  } catch (err) {
+    const code = err?.code
+    const message = err?.message || String(err)
+    if (code === 4001 || /reject|denied|cancel/i.test(message)) {
+      throw new Error('Cancelaste la conexión en tu billetera.')
+    }
+    throw new Error(`No se pudo pedir la conexión: ${message}. ${describeProviders()}`)
+  }
+  throw new Error(`La billetera no permite pedir cuentas (sin request). ${describeProviders()}`)
+}
+
+export function hasRequestableProvider(prefer, ethereum) {
+  return Boolean(getRequestProvider(prefer, ethereum))
+}

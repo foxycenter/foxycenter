@@ -1,11 +1,26 @@
 import { createConfig, http, injected } from 'wagmi'
 import { getEvmViemChains } from './lib/chains.js'
+import { getRequestProvider } from './lib/injected.js'
 
 const chains = getEvmViemChains()
 
-// Solo billeteras inyectadas (EIP-6963 + window.ethereum).
-// WalletConnect se podrá agregar más adelante con VITE_WALLETCONNECT_PROJECT_ID.
-const connectors = [injected({ shimDisconnect: true })]
+// Incluye window.trustwallet, no solo window.ethereum (Trust a veces no
+// asigna ethereum a tiempo o lo deja en trustwallet).
+const connectors = [
+  injected({
+    shimDisconnect: true,
+    unstable_shimAsyncInject: 3000,
+    target() {
+      return {
+        id: 'injected',
+        name: 'Billetera inyectada',
+        provider() {
+          return getRequestProvider()
+        },
+      }
+    },
+  }),
+]
 
 export const wagmiConfig = createConfig({
   chains,
