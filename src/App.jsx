@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount, useDisconnect, useSwitchChain, useWalletClient } from 'wagmi'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
-import WalletSheet, { hasInjectedProvider, isMobileBrowser, metamaskDeepLink, trustDeepLink } from './components/WalletSheet.jsx'
+import WalletSheet from './components/WalletSheet.jsx'
+import InAppBrowserBanner from './components/InAppBrowserBanner.jsx'
+import { shouldTreatAsInApp } from './lib/injected.js'
+import { useWalletAutoConnect } from './lib/useWalletAutoConnect.js'
+import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
 import {
@@ -34,6 +38,7 @@ export default function App() {
   const { data: walletClient } = useWalletClient()
   const { switchChainAsync } = useSwitchChain()
   const { disconnect } = useDisconnect()
+  const autoConnect = useWalletAutoConnect()
 
   const [integratorId, setIntegratorId] = useState(null)
   const [configLoaded, setConfigLoaded] = useState(false)
@@ -126,8 +131,6 @@ export default function App() {
       : 'Cantidad que envías (BTC)'
 
   const needsEvmWallet = !isBtcSource
-  const mobile = isMobileBrowser()
-  const noInjected = !hasInjectedProvider()
 
   const validation = useMemo(() => {
     if (!amount || Number(amount) <= 0) return 'Ingresa un monto mayor que cero.'
@@ -160,6 +163,12 @@ export default function App() {
 
   async function handleQuote() {
     setError('')
+    if (needsEvmWallet && !isConnected) {
+      setError('Conecta tu billetera para continuar.')
+      if (autoConnect.inWallet) autoConnect.connectInWallet()
+      else setWalletOpen(true)
+      return
+    }
     if (validation) {
       setError(validation)
       return
@@ -256,8 +265,12 @@ export default function App() {
 
   const quoteIsPsbt = quote?.privacy && isBtcPsbtDeposit(quote.deposit)
 
+  const inAppBrowser = shouldTreatAsInApp() && !autoConnect.inWallet
+
+
   return (
     <div className="page">
+      {inAppBrowser && <InAppBrowserBanner url={appUrl()} />}
       <header className="topbar">
         <a className="brand" href="/" aria-label="FoxySwap inicio">
           <img src="./brand/foxy-head.png" alt="" className="brand-fox" />
@@ -271,15 +284,38 @@ export default function App() {
             <button type="button" className="btn btn-wallet is-connected" onClick={() => disconnect()} title="Desconectar">
               {shortAddress(address, 4)}
             </button>
+          ) : autoConnect.inWallet ? (
+            <button
+              type="button"
+              className="btn btn-wallet is-cta"
+              onClick={autoConnect.connectInWallet}
+              disabled={autoConnect.isPending}
+            >
+              {autoConnect.isPending ? 'Conectando…' : `Conectar con ${autoConnect.shortName}`}
+            </button>
           ) : (
-            <button type="button" className="btn btn-wallet is-cta" onClick={() => setWalletOpen(true)} aria-label="Conectar billetera">
-              <span className="wallet-ico" aria-hidden="true">◈</span>
-              <span className="wallet-label-full">Conectar billetera</span>
-              <span className="wallet-label-short">Conectar</span>
+            <button type="button" className="btn btn-wallet is-cta" onClick={() => setWalletOpen(true)}>
+              Conectar billetera
             </button>
           )}
         </div>
       </header>
+      {autoConnect.inWallet && !isConnected && (
+        <div className="inwallet-connect">
+          <button
+            type="button"
+            className="btn btn-wallet is-cta inwallet-connect-btn"
+            onClick={autoConnect.connectInWallet}
+            disabled={autoConnect.isPending}
+          >
+            {autoConnect.isPending ? 'Conectando…' : `Conectar con ${autoConnect.shortName}`}
+          </button>
+          <p className="inwallet-connect-hint">Confirma el aviso en la app para conectar tu billetera.</p>
+          {autoConnect.connectError && (
+            <p className="error-text" role="alert">{autoConnect.connectError}</p>
+          )}
+        </div>
+      )}
 
       <main className="main">
         {step === 'form' && (
@@ -311,14 +347,6 @@ export default function App() {
                 </label>
               </div>
 
-              {needsEvmWallet && !isConnected && (
-                <div className="connect-callout">
-                  <p>Conecta tu billetera para cotizar y firmar el swap.</p>
-                  <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => setWalletOpen(true)}>
-                    Conectar billetera
-                  </button>
-                </div>
-              )}
 
               <div className="leg">
                 <div className="leg-head">
@@ -425,29 +453,9 @@ export default function App() {
 
               {error && <p className="error-text">{error}</p>}
 
-              {needsEvmWallet && !isConnected ? (
-                <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => setWalletOpen(true)}>
-                  Conectar billetera
-                </button>
-              ) : (
-                <button type="button" className="btn btn-primary btn-block btn-lg" onClick={handleQuote} disabled={quoting}>
-                  {quoting ? 'Cotizando…' : 'Cotizar swap'}
-                </button>
-              )}
-
-              {needsEvmWallet && !isConnected && mobile && noInjected && (
-                <div className="deeplinks">
-                  <p className="muted">¿Estás en el navegador del teléfono? Abre FoxySwap dentro de tu billetera:</p>
-                  <div className="row-actions">
-                    <a className="btn btn-secondary" href={metamaskDeepLink()} target="_blank" rel="noopener noreferrer">
-                      Abrir en MetaMask
-                    </a>
-                    <a className="btn btn-secondary" href={trustDeepLink()} target="_blank" rel="noopener noreferrer">
-                      Abrir en Trust Wallet
-                    </a>
-                  </div>
-                </div>
-              )}
+              <button type="button" className="btn btn-primary btn-block btn-lg" onClick={handleQuote} disabled={quoting}>
+                {quoting ? 'Cotizando…' : 'Cotizar swap'}
+              </button>
 
               {configLoaded && !integratorId && (
                 <p className="fine-print">Aviso: la configuración de integración no está disponible; las cotizaciones no incluirán la comisión de integración.</p>
@@ -532,7 +540,7 @@ export default function App() {
         onSelect={(item) => setDestKey(item.key)}
         onClose={() => setPicker(null)}
       />
-      <WalletSheet open={walletOpen} onClose={() => setWalletOpen(false)} />
+      <WalletSheet open={walletOpen} onClose={() => setWalletOpen(false)} autoConnect={autoConnect} />
     </div>
   )
 }

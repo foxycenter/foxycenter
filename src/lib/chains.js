@@ -3,21 +3,30 @@
 // (listSourceChains). Bitcoin se agrega como origen y destino.
 import {
   chainIconUrl,
+  getSimpleBridgeChainId,
+  getUtxoChain,
+  listChains,
   listSourceChains,
   listUtxoChains,
 } from '@silentswap/chains'
 import {
   NATIVE_TOKEN_SENTINEL,
+  getAsset,
   getAssetOnChain,
+  getUtxoAsset,
   listAssetsForChain,
 } from '@silentswap/assets'
 
-export const BTC_PICKER_CHAIN_ID = -1
-// Identificador que usa la ruta de destino de Bitcoin (Relay).
-export const BTC_DEST_CHAIN_ID = 8253038
+const btcUtxo = getUtxoChain('btc') ?? listUtxoChains().find((c) => c.name === 'btc')
+const btcAsset = getUtxoAsset('BTC')
 
-// Cadenas que la API rechaza con unsupported_source_chain: se ocultan del selector.
-const HIDDEN_SOURCE_CHAIN_IDS = new Set([666666666]) // Degen
+export const BTC_PICKER_CHAIN_ID = btcUtxo?.pickerChainId ?? -1
+// Identificador Relay de destino Bitcoin: getSimpleBridgeChainId(-1) en el SDK.
+export const BTC_DEST_CHAIN_ID = getSimpleBridgeChainId(BTC_PICKER_CHAIN_ID)
+
+// Degen (666666666) está en listSourceChains() del SDK, pero la API de
+// SilentSwap la rechaza con unsupported_source_chain: se oculta del selector.
+const HIDDEN_SOURCE_CHAIN_IDS = new Set([666666666])
 
 const evmSources = listSourceChains().filter(
   (c) => c.kind === 'evm' && !HIDDEN_SOURCE_CHAIN_IDS.has(Number(c.chainId)),
@@ -33,15 +42,13 @@ export const EVM_SOURCE_CHAINS = evmSources.map((c) => ({
   nativeDecimals: c.viemChain.nativeCurrency?.decimals ?? 18,
 }))
 
-const btcUtxo = listUtxoChains().find((c) => c.name === 'btc')
-
 export const BTC_CHAIN = {
   id: BTC_PICKER_CHAIN_ID,
   kind: 'btc',
   name: btcUtxo?.displayName ?? 'Bitcoin',
   icon: chainIconUrl(BTC_PICKER_CHAIN_ID),
-  nativeSymbol: 'BTC',
-  nativeDecimals: 8,
+  nativeSymbol: btcAsset?.symbol ?? btcUtxo?.symbol ?? 'BTC',
+  nativeDecimals: btcAsset?.decimals ?? btcUtxo?.decimals ?? 8,
 }
 
 // Orígenes disponibles en v1: todas las EVM de SilentSwap + Bitcoin.
@@ -59,7 +66,13 @@ export function getEvmViemChains() {
 export function sourceTokensForChain(chain) {
   if (!chain) return []
   if (chain.kind === 'btc') {
-    return [{ symbol: 'BTC', name: 'Bitcoin', decimals: 8, isNative: true, address: null }]
+    return [{
+      symbol: btcAsset?.symbol ?? 'BTC',
+      name: btcAsset?.name ?? 'Bitcoin',
+      decimals: btcAsset?.decimals ?? 8,
+      isNative: true,
+      address: null,
+    }]
   }
   const curated = listAssetsForChain(chain.id).map((a) => {
     const dep = getAssetOnChain(a.symbol, chain.id)
@@ -87,47 +100,52 @@ export function sourceTokensForChain(chain) {
   return curated
 }
 
-// Destinos en v1:
-// - USDC directo en Base y BNB Chain (rutas directas del registro de destinatarios)
-// - BTC (ruta de destino UTXO, solo con privacidad activada)
+// Destinos oficiales del SDK 2.3.0 (listChains / RECIPIENT_CHAINS):
+// USDC en las cadenas de destinatario (hoy Base y BNB Chain) + Bitcoin.
+// Direcciones, decimales y nombres salen del registro, no se copian a mano.
+const usdcAsset = getAsset('USDC')
+
+// listChains() en JS enumera las claves numéricas en orden ascendente
+// (BNB 56 antes que Base 8453). El registro del SDK documenta Base
+// como destino por defecto de V1: lo ponemos primero.
+function officialRecipientChains() {
+  const chains = listChains()
+  const preferred = [8453, 56]
+  const head = preferred.map((id) => chains.find((c) => c.chainId === id)).filter(Boolean)
+  const rest = chains.filter((c) => !preferred.includes(c.chainId))
+  return [...head, ...rest]
+}
+
 export const DESTINATIONS = [
-  {
-    key: 'usdc-8453',
-    kind: 'evm',
-    chainId: 8453,
-    chainName: 'Base',
-    symbol: 'USDC',
-    name: 'USD Coin',
-    decimals: 6,
-    usdcAddress: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-    icon: chainIconUrl(8453),
-  },
-  {
-    key: 'usdc-56',
-    kind: 'evm',
-    chainId: 56,
-    chainName: 'BNB Chain',
-    symbol: 'USDC',
-    name: 'USD Coin (Binance-Peg)',
-    decimals: 18,
-    usdcAddress: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
-    icon: chainIconUrl(56),
-  },
+  ...officialRecipientChains().map((c) => {
+    const usdc = getAssetOnChain('USDC', c.chainId)
+    return {
+      key: `usdc-${c.chainId}`,
+      kind: 'evm',
+      chainId: c.chainId,
+      chainName: c.displayName,
+      symbol: usdcAsset?.symbol ?? 'USDC',
+      name: usdcAsset?.name ?? 'USD Coin',
+      decimals: usdc?.decimals ?? 6,
+      usdcAddress: usdc?.address ?? c.usdcAddress,
+      icon: chainIconUrl(c.chainId),
+    }
+  }),
   {
     key: 'btc',
     kind: 'btc',
     chainId: BTC_DEST_CHAIN_ID,
-    chainName: 'Bitcoin',
-    symbol: 'BTC',
-    name: 'Bitcoin',
-    decimals: 8,
+    chainName: btcUtxo?.displayName ?? 'Bitcoin',
+    symbol: btcAsset?.symbol ?? 'BTC',
+    name: btcAsset?.name ?? 'Bitcoin',
+    decimals: btcAsset?.decimals ?? 8,
     icon: chainIconUrl(BTC_PICKER_CHAIN_ID),
     btcDest: {
       kind: 'utxo',
       chainId: BTC_DEST_CHAIN_ID,
       assetId: 'btc',
-      assetSymbol: 'BTC',
-      assetDecimals: 8,
+      assetSymbol: btcAsset?.symbol ?? 'BTC',
+      assetDecimals: btcAsset?.decimals ?? 8,
     },
   },
 ]

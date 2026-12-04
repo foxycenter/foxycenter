@@ -1,9 +1,11 @@
 [build]
-  command = "npm run build"
+  command = "rm -rf dist && npm run build"
   publish = "dist"
 
 [build.environment]
   NODE_VERSION = "20"
+  # Project ID público de Reown (WalletConnect). No es un secreto.
+  VITE_WALLETCONNECT_PROJECT_ID = "0b9b4003a193cbbb96ff6ef31dfe8b5c"
 
 [functions]
   directory = "netlify/functions"
