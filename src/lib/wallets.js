@@ -1,35 +1,29 @@
-// Catálogo de billeteras EVM. Los deep links solo usan formatos documentados
-// por el fabricante; si no hay uno fiable, la fila ofrece "Instalar".
-// En Android se prefiere intent:// al paquete de la app (si el enlace
-// universal falla, el navegador abre el sitio web). En iOS se usa el
-// enlace universal. El disparo ocurre en el mismo toque del usuario.
+// Catálogo de billeteras EVM. Los deep links usan formatos documentados
+// por el fabricante y se eligen según el navegador:
+// - Android Chrome / Samsung / Brave / Opera / Edge / Xiaomi: intent://
+//   al paquete de la app (sin caer a un sitio web).
+// - Firefox Android (no soporta intent://): esquema nativo o enlace universal.
+// - iOS: solo enlace universal, navegación de nivel superior.
+// - Visores internos (WebView / Instagram / etc.): no se dispara el deep link;
+//   se pide abrir Chrome.
+import {
+  androidIntent,
+  detectEnvironment,
+  detectWalletDappBrowser,
+  isAndroid,
+  isIOS,
+  isMobile,
+  linkStrategy,
+  readUserAgent,
+} from './browsers.js'
+
+export { isAndroid, isIOS, isMobile, detectEnvironment, detectWalletDappBrowser, linkStrategy, readUserAgent }
 
 export function appUrl() {
   if (typeof window === 'undefined') return 'https://foxycenter.org'
   const host = window.location.hostname
   if (host === 'foxycenter.org' || host === 'www.foxycenter.org') return 'https://foxycenter.org'
   return `${window.location.origin}${window.location.pathname.replace(/\/$/, '') || ''}`
-}
-
-export function userAgent(ua) {
-  if (ua) return ua
-  if (typeof navigator !== 'undefined') return navigator.userAgent
-  return ''
-}
-
-export function isAndroid(ua) {
-  return /android/i.test(userAgent(ua))
-}
-
-export function isIOS(ua) {
-  return /iphone|ipad|ipod/i.test(userAgent(ua))
-}
-
-// Intent de Chrome/Android: abre un paquete concreto. Si no está instalado,
-// el navegador va a fallbackUrl (normalmente Play Store).
-export function androidIntent({ path, scheme, packageName, fallbackUrl }) {
-  const fallback = encodeURIComponent(fallbackUrl)
-  return `intent://${path}#Intent;scheme=${scheme};package=${packageName};S.browser_fallback_url=${fallback};end`
 }
 
 const PLAY = {
@@ -42,109 +36,141 @@ const PLAY = {
   tokenpocket: 'https://play.google.com/store/apps/details?id=vip.mytokenpocket',
 }
 
-function metamaskDeepLink(url, ua) {
-  // docs.metamask.io: https://link.metamask.io/dapp/{host+path} (sin esquema)
+function pickLink(links, ua) {
+  const strategy = linkStrategy(ua)
+  if (strategy === 'intent') return links.intent || links.universal || links.scheme
+  if (strategy === 'scheme') return links.scheme || links.universal
+  return links.universal || links.scheme
+}
+
+function metamaskLinks(url) {
   const path = `dapp/${String(url).replace(/^https?:\/\//, '')}`
-  if (isAndroid(ua)) {
-    return androidIntent({
+  return {
+    // Intent directo al paquete, con respaldo solo a Play Store (nunca a una web).
+    intent: androidIntent({
       path: `link.metamask.io/${path}`,
       scheme: 'https',
       packageName: 'io.metamask',
       fallbackUrl: PLAY.metamask,
-    })
+    }),
+    universal: `https://link.metamask.io/${path}`,
+    scheme: `metamask://${path}`,
   }
-  return `https://link.metamask.io/${path}`
 }
 
-function trustDeepLink(url, ua) {
-  // developer.trustwallet.com: open_url, coin_id 60 = Ethereum.
-  // El url debe ir completo (https) y codificado.
+function trustLinks(url) {
   const encoded = encodeURIComponent(url)
-  const path = `open_url?coin_id=60&url=${encoded}`
-  if (isAndroid(ua)) {
-    return androidIntent({
-      path,
-      scheme: 'trust',
+  const query = `open_url?coin_id=60&url=${encoded}`
+  return {
+    // App Link oficial + paquete, para que Chrome no renderice link.trustwallet.com.
+    // El respaldo, si se usa, es solo Play Store: nunca trustwallet.com.
+    intent: androidIntent({
+      path: `link.trustwallet.com/${query}`,
+      scheme: 'https',
       packageName: 'com.wallet.crypto.trustapp',
       fallbackUrl: PLAY.trust,
-    })
+    }),
+    universal: `https://link.trustwallet.com/${query}`,
+    scheme: `trust://${query}`,
   }
-  return `https://link.trustwallet.com/${path}`
 }
 
-function coinbaseDeepLink(url, ua) {
-  // Enlace universal oficial de Coinbase Wallet para abrir un dapp
+function coinbaseLinks(url) {
   const path = `dapp?cb_url=${encodeURIComponent(url)}`
-  if (isAndroid(ua)) {
-    return androidIntent({
+  return {
+    intent: androidIntent({
       path: `go.cb-w.com/${path}`,
       scheme: 'https',
       packageName: 'org.toshi',
       fallbackUrl: PLAY.coinbase,
-    })
+    }),
+    universal: `https://go.cb-w.com/${path}`,
+    scheme: `https://go.cb-w.com/${path}`,
   }
-  return `https://go.cb-w.com/${path}`
 }
 
-function okxDeepLink(url, ua) {
-  // okx://wallet/dapp/url está documentado por OKX (app 6.1.38+).
+function okxLinks(url) {
   const encoded = encodeURIComponent(url)
   const native = `wallet/dapp/url?dappUrl=${encoded}`
-  if (isAndroid(ua)) {
-    return androidIntent({
+  const scheme = `okx://${native}`
+  return {
+    intent: androidIntent({
       path: native,
       scheme: 'okx',
       packageName: 'com.okx.wallet',
       fallbackUrl: PLAY.okx,
-    })
+    }),
+    universal: `https://web3.okx.com/download?deeplink=${encodeURIComponent(scheme)}`,
+    scheme,
   }
-  const deeplink = `okx://${native}`
-  return `https://web3.okx.com/download?deeplink=${encodeURIComponent(deeplink)}`
 }
 
-function bitgetDeepLink(url, ua) {
-  // web3.bitget.com/en/docs/configuration/deeplink
-  // Android solo documenta https://bkcode.vip?{params}
-  const path = `?action=dapp&url=${encodeURIComponent(url)}`
-  if (isAndroid(ua)) {
-    return androidIntent({
-      path: `bkcode.vip${path}`,
+function bitgetLinks(url) {
+  const encoded = encodeURIComponent(url)
+  const httpsPath = `bkcode.vip?action=dapp&url=${encoded}`
+  return {
+    intent: androidIntent({
+      path: httpsPath,
       scheme: 'https',
       packageName: 'com.bitkeep.wallet',
       fallbackUrl: PLAY.bitget,
-    })
+    }),
+    universal: `https://${httpsPath}`,
+    scheme: `bitkeep://bkconnect?action=dapp&url=${encoded}`,
   }
-  return `https://bkcode.vip${path}`
 }
 
-function phantomDeepLink(url, ua) {
-  // docs.phantom.com: /ul/browse/<url>?ref=<ref> (ambos obligatorios y codificados)
+function phantomLinks(url) {
   const encoded = encodeURIComponent(url)
   const path = `ul/browse/${encoded}?ref=${encoded}`
-  if (isAndroid(ua)) {
-    return androidIntent({
+  return {
+    intent: androidIntent({
       path: `phantom.com/${path}`,
       scheme: 'https',
       packageName: 'app.phantom',
       fallbackUrl: PLAY.phantom,
-    })
+    }),
+    universal: `https://phantom.com/${path}`,
+    scheme: `https://phantom.com/${path}`,
   }
-  return `https://phantom.com/${path}`
 }
 
-function tokenPocketDeepLink(url, ua) {
-  // docs de TokenPocket: esquema tpdapp://open?params={url, chain}
+function tokenPocketLinks(url) {
   const params = encodeURIComponent(JSON.stringify({ url, chain: 'ETH' }))
   const path = `open?params=${params}`
-  if (isAndroid(ua)) {
-    return androidIntent({
+  const scheme = `tpdapp://${path}`
+  return {
+    intent: androidIntent({
       path,
       scheme: 'tpdapp',
       packageName: 'vip.mytokenpocket',
       fallbackUrl: PLAY.tokenpocket,
-    })
+    }),
+    universal: scheme,
+    scheme,
   }
-  return `tpdapp://${path}`
+}
+
+function metamaskDeepLink(url, ua) {
+  return pickLink(metamaskLinks(url), ua)
+}
+function trustDeepLink(url, ua) {
+  return pickLink(trustLinks(url), ua)
+}
+function coinbaseDeepLink(url, ua) {
+  return pickLink(coinbaseLinks(url), ua)
+}
+function okxDeepLink(url, ua) {
+  return pickLink(okxLinks(url), ua)
+}
+function bitgetDeepLink(url, ua) {
+  return pickLink(bitgetLinks(url), ua)
+}
+function phantomDeepLink(url, ua) {
+  return pickLink(phantomLinks(url), ua)
+}
+function tokenPocketDeepLink(url, ua) {
+  return pickLink(tokenPocketLinks(url), ua)
 }
 
 export const KNOWN_WALLETS = [
@@ -255,6 +281,8 @@ export const KNOWN_WALLETS = [
   },
 ]
 
+export { PLAY }
+
 function normalize(text) {
   return String(text ?? '').toLowerCase().replace(/\s+/g, '')
 }
@@ -269,4 +297,13 @@ export function matchConnector(wallet, connectors) {
     if (name && (name.includes(want) || want.includes(name))) return true
     return false
   })
+}
+
+export function connectorForWallet(wallet, connectors, walletBrowserId) {
+  const matched = matchConnector(wallet, connectors)
+  if (matched) return matched
+  if (walletBrowserId && walletBrowserId === wallet.id) {
+    return connectors.find((c) => c.id === 'injected') ?? connectors.find((c) => c.type === 'injected') ?? null
+  }
+  return null
 }

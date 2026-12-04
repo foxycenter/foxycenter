@@ -3,6 +3,9 @@ import { useAccount, useDisconnect, useSwitchChain, useWalletClient } from 'wagm
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
 import WalletSheet from './components/WalletSheet.jsx'
+import InAppBrowserBanner from './components/InAppBrowserBanner.jsx'
+import { isInAppBrowser } from './lib/browsers.js'
+import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
 import {
@@ -259,8 +262,11 @@ export default function App() {
 
   const quoteIsPsbt = quote?.privacy && isBtcPsbtDeposit(quote.deposit)
 
+  const inAppBrowser = isInAppBrowser()
+
   return (
     <div className="page">
+      {inAppBrowser && <InAppBrowserBanner url={appUrl()} />}
       <header className="topbar">
         <a className="brand" href="/" aria-label="FoxySwap inicio">
           <img src="./brand/foxy-head.png" alt="" className="brand-fox" />
