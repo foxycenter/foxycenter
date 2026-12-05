@@ -2,8 +2,11 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   REOWN_PROJECT_ID,
+  WALLETCONNECT_ORIGIN_FALLBACK,
   supportsWalletConnectLink,
   walletConnectDeepLink,
+  walletConnectMetadata,
+  walletConnectOrigin,
   wcLinkFromBase,
 } from './walletconnect.js'
 
@@ -86,5 +89,33 @@ describe('WalletConnect deep links', () => {
         assert.equal(/trustwallet\.com/.test(href), false, `${id}`)
       }
     }
+  })
+})
+
+describe('metadata de WalletConnect (a dónde vuelve la billetera)', () => {
+  it('en producción usa https://foxycenter.org', () => {
+    const origin = walletConnectOrigin({ origin: 'https://foxycenter.org' })
+    const meta = walletConnectMetadata(origin)
+    assert.equal(origin, 'https://foxycenter.org')
+    assert.equal(meta.url, 'https://foxycenter.org')
+    assert.equal(meta.redirect.universal, 'https://foxycenter.org')
+    assert.equal(meta.redirect.native, 'https://foxycenter.org')
+    assert.equal(meta.icons[0], 'https://foxycenter.org/brand/foxy-head-180.png')
+  })
+
+  it('en la vista previa usa ese origen, no el de producción', () => {
+    const preview = 'https://deploy-preview-4--foxycenter.netlify.app'
+    const meta = walletConnectMetadata(walletConnectOrigin({ origin: preview }))
+    assert.equal(meta.url, preview)
+    assert.equal(meta.redirect.universal, preview)
+    assert.equal(meta.redirect.native, preview)
+    assert.equal(meta.icons[0], `${preview}/brand/foxy-head-180.png`)
+    assert.equal(meta.url.includes('foxycenter.org') && !meta.url.includes('netlify'), false)
+  })
+
+  it('sin window (pruebas o SSR) usa el respaldo de producción', () => {
+    assert.equal(walletConnectOrigin(null), WALLETCONNECT_ORIGIN_FALLBACK)
+    assert.equal(walletConnectOrigin({ origin: '' }), WALLETCONNECT_ORIGIN_FALLBACK)
+    assert.equal(walletConnectMetadata().url, WALLETCONNECT_ORIGIN_FALLBACK)
   })
 })

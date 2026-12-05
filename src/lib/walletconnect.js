@@ -74,3 +74,32 @@ export function walletConnectDeepLink(walletId, wcUri, ua) {
   }
   return null
 }
+
+// Origen de esta página para la metadata de WalletConnect (a dónde vuelve la
+// billetera). En producción es https://foxycenter.org; en una vista previa de
+// Netlify es ese origen, no el de producción (si queda fijo, Trust abre
+// foxycenter.org después de aprobar).
+export const WALLETCONNECT_ORIGIN_FALLBACK = 'https://foxycenter.org'
+export const WALLETCONNECT_ICON_PATH = '/brand/foxy-head-180.png'
+
+export function walletConnectOrigin(location) {
+  const loc = location ?? (typeof window !== 'undefined' ? window.location : null)
+  const origin = loc && typeof loc.origin === 'string' ? loc.origin : ''
+  if (/^https?:\/\//i.test(origin)) return origin.replace(/\/$/, '')
+  return WALLETCONNECT_ORIGIN_FALLBACK
+}
+
+export function walletConnectMetadata(origin = walletConnectOrigin()) {
+  const base = String(origin || WALLETCONNECT_ORIGIN_FALLBACK).replace(/\/$/, '')
+  return {
+    name: 'FoxySwap',
+    description: 'Swap privado entre cadenas',
+    url: base,
+    icons: [`${base}${WALLETCONNECT_ICON_PATH}`],
+    redirect: {
+      // No hay esquema nativo de app: ambas apuntan a esta misma página.
+      native: base,
+      universal: base,
+    },
+  }
+}
