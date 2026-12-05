@@ -14,6 +14,11 @@ import { supportsWalletConnectLink, walletConnectDeepLink } from '../lib/walletc
 import { markWalletConnectPairingStarted } from '../lib/walletConnectResume.js'
 import { allowWalletConnection } from '../lib/connectGate.js'
 import { rememberWalletConnectWallet } from '../lib/wcRequestRedirect.js'
+import {
+  isWalletConnectOriginDenied,
+  walletConnectUriFailureMessage,
+  watchWalletConnectOriginDenied,
+} from '../lib/wcOriginDenied.js'
 import { clearStaleWalletConnectData } from '../lib/wcStorage.js'
 import {
   WC_URI_TIMEOUT_MS,
@@ -69,9 +74,12 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   const wcPending = useRef(false)
   const wcUriRef = useRef('')
   const wcUriTimer = useRef(null)
+  const wcOriginWatch = useRef(null)
+  const wcOriginDenied = useRef(false)
   // true si esta carga viene del reintento automático (no repetir el reload).
   const wcAutoRetried = useRef(false)
   const [wcUriFailed, setWcUriFailed] = useState(false)
+  const [wcUriFailReason, setWcUriFailReason] = useState('')
   const mobile = isMobile()
 
   useEffect(() => {
@@ -90,6 +98,10 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
       setWc(null)
       setWcError('')
       setWcUriFailed(false)
+      setWcUriFailReason('')
+      wcOriginDenied.current = false
+      wcOriginWatch.current?.()
+      wcOriginWatch.current = null
       if (wcUriTimer.current) {
         clearTimeout(wcUriTimer.current)
         wcUriTimer.current = null
@@ -243,6 +255,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
       const step = nextStepAfterUriTimeout({
         hasUri: Boolean(wcUriRef.current),
         alreadyAutoRetried: wcAutoRetried.current,
+        originDenied: wcOriginDenied.current,
       })
       if (step === 'auto-retry') {
         retryWalletConnectAfterTimeout(wallet, { auto: true })
@@ -259,6 +272,10 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     const attempt = ++wcAttempt.current
     wcPending.current = true
     setWcUriFailed(false)
+    setWcUriFailReason('')
+    wcOriginDenied.current = false
+    wcOriginWatch.current?.()
+    wcOriginWatch.current = null
     // Marca el inicio del emparejamiento: si Chrome recarga la pestaña mientras
     // el usuario aprueba en la billetera, al volver se recupera la sesión aprobada.
     markWalletConnectPairingStarted()
@@ -267,6 +284,18 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     rememberWalletConnectWallet(mobile ? wallet?.id ?? null : null)
     wcUriRef.current = ''
     armUriTimeout(wallet)
+    const onOriginDenied = () => {
+      if (wcUriRef.current) return
+      wcOriginDenied.current = true
+      setWcUriFailReason('origin-denied')
+      setWcUriFailed(true)
+      wcPending.current = false
+      clearUriTimer()
+    }
+    wcConnector?.getProvider?.().then((provider) => {
+      if (!provider || wcUriRef.current) return
+      wcOriginWatch.current = watchWalletConnectOriginDenied(provider, onOriginDenied)
+    }).catch(() => {})
     connect(
       { connector: wcConnector },
       {
@@ -283,6 +312,11 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
           clearUriTimer()
           if (!wcUriRef.current) {
             // Falló antes de generar el enlace: se muestra en el panel con «Reintentar».
+            const denied = isWalletConnectOriginDenied(err)
+            if (denied) {
+              wcOriginDenied.current = true
+              setWcUriFailReason('origin-denied')
+            }
             setWcUriFailed(true)
             return
           }
@@ -302,6 +336,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     setConnectError('')
     setWcError('')
     setWcUriFailed(false)
+    setWcUriFailReason('')
     clearPending()
     setFallback(null)
     // Si ya hay un emparejamiento en curso con enlace, se reutiliza su URI.
@@ -354,7 +389,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                 {wcUriFailed && !wc.uri ? (
                   <div className="wc-failed" role="alert">
                     <p className="error-text">
-                      No se pudo generar el enlace de WalletConnect. Revisa tu conexión a internet y toca «Reintentar».
+                      {walletConnectUriFailureMessage(wcUriFailReason)}
                     </p>
                     <button
                       type="button"
@@ -387,7 +422,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                 {wcUriFailed && !wc.uri ? (
                   <div className="wc-failed" role="alert">
                     <p className="error-text">
-                      No se pudo generar el código de WalletConnect. Revisa tu conexión a internet y toca «Reintentar».
+                      {walletConnectUriFailureMessage(wcUriFailReason, { qr: true })}
                     </p>
                     <button
                       type="button"
