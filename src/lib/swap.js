@@ -16,6 +16,12 @@ export function isValidEvmAddress(value) {
   return isAddress(String(value ?? '').trim())
 }
 
+// wagmi puede marcar "conectado" un instante sin cuentas; sin dirección válida
+// la página se comporta como desconectada.
+export function isConnectedWithAddress(isConnected, address) {
+  return Boolean(isConnected) && isValidEvmAddress(address)
+}
+
 // Construye la solicitud de cotización según el modo.
 // - Privado + EVM: el monto es el valor en USDC que recibe el destinatario
 //   (con integratorId, SilentSwap no acepta monto de entrada exacto en EVM).
@@ -159,7 +165,9 @@ export async function requestQuote({
   destination,
   recipient,
   inputAddress,
+  maxPasses = MAX_QUOTE_PASSES,
 }) {
+  const passes = Math.max(1, Math.min(MAX_QUOTE_PASSES, Number(maxPasses) || 1))
   const base = {
     privacy,
     sourceChain,
@@ -182,7 +190,7 @@ export async function requestQuote({
   if (privacy) {
     let budget =
       destination.kind === 'btc' ? parseUsdc('50') : scaleDecimals(target, destDecimals, USDC_DECIMALS)
-    for (let pass = 0; pass < MAX_QUOTE_PASSES; pass += 1) {
+    for (let pass = 0; pass < passes; pass += 1) {
       if (pass > 0) await sleep(PASS_GAP_MS)
       try {
         last = await client.quote(buildQuoteRequest({ ...base, outputAmount: budget }))
@@ -198,7 +206,7 @@ export async function requestQuote({
   }
 
   let input = parseUnits(String(amount), sourceToken.decimals)
-  for (let pass = 0; pass < MAX_QUOTE_PASSES; pass += 1) {
+  for (let pass = 0; pass < passes; pass += 1) {
     if (pass > 0) await sleep(PASS_GAP_MS)
     try {
       last = await client.quote(buildQuoteRequest({ ...base, sourceAmountExact: input }))
@@ -211,4 +219,72 @@ export async function requestQuote({
     input = nextInputAmount(input, received, target)
   }
   return last
+}
+
+// Direcciones de relleno SOLO para la cotización en vivo (estimado) cuando aún
+// no hay billetera conectada o destinatario. Nunca se usan para una orden: la
+// cotización final («Cotizar swap») exige la billetera conectada.
+// (La API rechaza 0x…dEaD con HTTP 400; esta dirección sí cotiza.)
+export const ESTIMATE_PLACEHOLDER_EVM = '0x1111111111111111111111111111111111111111'
+export const ESTIMATE_PLACEHOLDER_BTC = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
+
+// Destinatario efectivo: en EVM, si el usuario no eligió «Enviar a otra
+// dirección», es su billetera conectada. Bitcoin siempre exige una dirección.
+export function effectiveRecipient({ destinationKind, sendToOther, typedRecipient, connectedAddress }) {
+  const typed = String(typedRecipient ?? '').trim()
+  if (destinationKind === 'btc') return typed
+  if (sendToOther) return typed
+  return isValidEvmAddress(connectedAddress) ? connectedAddress : ''
+}
+
+// Parámetros de la cotización en vivo, o { skip: motivo } si aún no se puede pedir.
+export function liveQuotePlan({
+  amount,
+  privacy,
+  sourceKind,
+  destinationKind,
+  connectedAddress,
+  recipient,
+  btcSender,
+  isBtcAddress,
+}) {
+  const value = Number(amount)
+  if (!amount || !Number.isFinite(value) || value <= 0) return { skip: 'amount' }
+  if (!privacy && (destinationKind === 'btc' || sourceKind === 'btc')) return { skip: 'unsupported' }
+  let inputAddress
+  if (sourceKind === 'btc') {
+    const sender = String(btcSender ?? '').trim()
+    if (!sender || !isBtcAddress?.(sender)) return { skip: 'btc-sender' }
+    inputAddress = sender
+  } else {
+    inputAddress = isValidEvmAddress(connectedAddress) ? connectedAddress : ESTIMATE_PLACEHOLDER_EVM
+  }
+  let to = String(recipient ?? '').trim()
+  if (destinationKind === 'btc') {
+    if (!to || !isBtcAddress?.(to)) to = ESTIMATE_PLACEHOLDER_BTC
+  } else if (!isValidEvmAddress(to)) {
+    to = isValidEvmAddress(connectedAddress) ? connectedAddress : ESTIMATE_PLACEHOLDER_EVM
+  }
+  return { inputAddress, recipient: to }
+}
+
+// Mínimo por destinatario (USDC) a partir de un AmountOutOfRangeError del SDK.
+export function minimumFromError(error) {
+  if (!error || error.code !== 'amount_below_minimum' || !error.limitAmount) return null
+  try {
+    const decimals = Number.isFinite(error.usdcDecimals) ? error.usdcDecimals : USDC_DECIMALS
+    return { raw: BigInt(error.limitAmount), decimals }
+  } catch {
+    return null
+  }
+}
+
+// ¿El monto escrito (en USDC) está bajo un mínimo ya conocido?
+export function isBelowKnownMinimum(amount, minimum) {
+  if (!minimum || !amount) return false
+  try {
+    return parseUnits(String(amount), minimum.decimals) < minimum.raw
+  } catch {
+    return false
+  }
 }

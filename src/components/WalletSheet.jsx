@@ -12,6 +12,8 @@ import {
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
 import { supportsWalletConnectLink, walletConnectDeepLink } from '../lib/walletconnect.js'
 import { markWalletConnectPairingStarted } from '../lib/walletConnectResume.js'
+import { allowWalletConnection } from '../lib/connectGate.js'
+import { rememberWalletConnectWallet } from '../lib/wcRequestRedirect.js'
 import { clearStaleWalletConnectData } from '../lib/wcStorage.js'
 import {
   WC_URI_TIMEOUT_MS,
@@ -169,6 +171,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   if (!open) return null
 
   function connectWith(connector) {
+    allowWalletConnection()
     connect({ connector }, { onSuccess: () => onClose() })
   }
 
@@ -259,6 +262,9 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     // Marca el inicio del emparejamiento: si Chrome recarga la pestaña mientras
     // el usuario aprueba en la billetera, al volver se recupera la sesión aprobada.
     markWalletConnectPairingStarted()
+    allowWalletConnection()
+    // Para que cada firma/aprobación abra esta misma billetera en el celular.
+    rememberWalletConnectWallet(mobile ? wallet?.id ?? null : null)
     wcUriRef.current = ''
     armUriTimeout(wallet)
     connect(
@@ -491,6 +497,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                             setConnectError(`No se encontró la billetera inyectada. ${describeEnvironment()}`)
                             return
                           }
+                          allowWalletConnection()
                           try {
                             await requestAccounts(target)
                             const connector = wallet.connector

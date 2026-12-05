@@ -2,6 +2,7 @@ import { createConfig, http, injected } from 'wagmi'
 import { walletConnect } from 'wagmi/connectors'
 import { getEvmViemChains } from './lib/chains.js'
 import { getRequestProvider } from './lib/injected.js'
+import { installConnectionGate } from './lib/connectGate.js'
 import { REOWN_PROJECT_ID } from './lib/walletconnect.js'
 
 const chains = getEvmViemChains()
@@ -58,3 +59,7 @@ export const wagmiConfig = createConfig({
   multiInjectedProviderDiscovery: true,
   transports: Object.fromEntries(chains.map((c) => [c.id, http()])),
 })
+
+// Sin clic no hay conexión: revierte la conexión automática que hace el conector
+// inyectado (MetaMask) al cargar si el sitio ya tenía permiso.
+installConnectionGate(wagmiConfig)

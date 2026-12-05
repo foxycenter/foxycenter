@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount, useSwitchChain, useWalletClient } from 'wagmi'
+import { getPublicClient } from '@wagmi/core'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
 import WalletSheet from './components/WalletSheet.jsx'
@@ -21,10 +22,25 @@ import {
 } from './lib/chains.js'
 import { loadIntegratorConfig } from './lib/config.js'
 import { connectBitcoinWallet, detectBitcoinWallet, isLikelyBitcoinAddress } from './lib/bitcoin.js'
-import { createClient, isValidEvmAddress, requestQuote } from './lib/swap.js'
+import {
+  createClient,
+  effectiveRecipient,
+  isBelowKnownMinimum,
+  isConnectedWithAddress,
+  isValidEvmAddress,
+  liveQuotePlan,
+  minimumFromError,
+  requestQuote,
+} from './lib/swap.js'
+import { approveExactIfNeeded } from './lib/allowance.js'
+import { summarizeQuote } from './lib/quoteSummary.js'
+import { readWalletConnectWallet, walletOpenLink } from './lib/wcRequestRedirect.js'
+import { walletLabel } from './lib/injected.js'
+import { isMobileBrowser } from './components/WalletSheet.jsx'
+import { wagmiConfig } from './wagmi.js'
 import { translateError } from './lib/errors.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
-import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress } from './lib/format.js'
+import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
 
 function TokenWithBadge({ tokenIcon, chainIcon }) {
   return (
@@ -36,7 +52,10 @@ function TokenWithBadge({ tokenIcon, chainIcon }) {
 }
 
 export default function App() {
-  const { address, isConnected, chainId: walletChainId } = useAccount()
+  const { address, isConnected: wagmiConnected, chainId: walletChainId, connector: activeConnector } = useAccount()
+  // Conectada solo si hay una dirección válida: nunca un botón «conectado» vacío.
+  const isConnected = isConnectedWithAddress(wagmiConnected, address)
+  const walletReady = isConnected
   const { data: walletClient } = useWalletClient()
   const { switchChainAsync } = useSwitchChain()
   const disconnect = useDisconnectWallet()
@@ -52,6 +71,8 @@ export default function App() {
   const [destKey, setDestKey] = useState('usdc-8453')
   const [amount, setAmount] = useState('')
   const [recipient, setRecipient] = useState('')
+  // EVM: por defecto recibe la billetera conectada; «Enviar a otra dirección» muestra el campo.
+  const [sendToOther, setSendToOther] = useState(false)
   const [btcSender, setBtcSender] = useState('')
 
   const [picker, setPicker] = useState(null) // 'source' | 'token' | 'dest'
@@ -63,6 +84,10 @@ export default function App() {
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
+  const [placingStatus, setPlacingStatus] = useState('')
+  // Cotización en vivo (estimado) mientras se llena el formulario.
+  const [live, setLive] = useState({ status: 'idle', quote: null, error: '', key: '' })
+  const [knownMinimum, setKnownMinimum] = useState(null)
 
   const [order, setOrder] = useState(() => loadOrder())
   const [orderState, setOrderState] = useState(null)
@@ -130,22 +155,93 @@ export default function App() {
   const amountMode = isBtcSource ? 'input' : 'receive'
   const amountLabel =
     amountMode === 'receive'
-      ? `Cantidad que recibe el destinatario (${destination.symbol})`
-      : 'Cantidad que envías (BTC)'
+      ? `El destinatario recibe (${destination.symbol})`
+      : 'Tú pagas (BTC)'
+
+  const recipientAddress = effectiveRecipient({
+    destinationKind: destination.kind,
+    sendToOther,
+    typedRecipient: recipient,
+    connectedAddress: address,
+  })
+  // El mínimo de SilentSwap es por destinatario, en USDC, solo en modo privado.
+  const usdcReceiveMode = privacy && amountMode === 'receive' && destination.kind === 'evm'
+  const belowMinimum = usdcReceiveMode && isBelowKnownMinimum(amount, knownMinimum)
+  const minimumText = knownMinimum ? trimDecimal(formatUnitsTrim(knownMinimum.raw, knownMinimum.decimals, 6), 2) : ''
 
   const needsEvmWallet = !isBtcSource
 
   const validation = useMemo(() => {
     if (!amount || Number(amount) <= 0) return 'Ingresa un monto mayor que cero.'
-    if (!recipient) return 'Ingresa la dirección del destinatario.'
-    if (destination.kind === 'btc' && !isLikelyBitcoinAddress(recipient)) return 'La dirección Bitcoin del destinatario no parece válida.'
-    if (destination.kind === 'evm' && !isValidEvmAddress(recipient)) return 'La dirección del destinatario no parece válida.'
+    if (belowMinimum) return `El mínimo es ${minimumText} USDC por envío. Sube el monto.`
+    if (destination.kind === 'evm' && !sendToOther && needsEvmWallet && !isConnected) return 'Conecta tu billetera para continuar.'
+    if (!recipientAddress) return destination.kind === 'btc' ? 'Ingresa la dirección Bitcoin del destinatario.' : 'Ingresa la dirección del destinatario.'
+    if (destination.kind === 'btc' && !isLikelyBitcoinAddress(recipientAddress)) return 'La dirección Bitcoin del destinatario no parece válida.'
+    if (destination.kind === 'evm' && !isValidEvmAddress(recipientAddress)) return 'La dirección del destinatario no parece válida.'
     if (isBtcSource && !isLikelyBitcoinAddress(btcSender)) return 'Ingresa la dirección de tu billetera Bitcoin (la que enviará los fondos).'
     if (needsEvmWallet && !isConnected) return 'Conecta tu billetera para continuar.'
     if (!privacy && destination.kind === 'btc') return 'El destino Bitcoin solo está disponible con PRIVATE activado.'
     if (!privacy && isBtcSource) return 'Bitcoin como origen solo está disponible con PRIVATE activado.'
     return ''
-  }, [amount, recipient, destination, isBtcSource, btcSender, needsEvmWallet, isConnected, privacy])
+  }, [amount, belowMinimum, minimumText, sendToOther, recipientAddress, destination, isBtcSource, btcSender, needsEvmWallet, isConnected, privacy])
+
+  // Cotización en vivo: estimado de lo que pagas y las comisiones apenas hay
+  // monto y monedas, sin esperar el destinatario (usa la billetera conectada o
+  // una dirección de relleno solo para cotizar). Con espera de 800 ms al escribir.
+  const liveSeq = useRef(0)
+  const livePlan = liveQuotePlan({
+    amount,
+    privacy,
+    sourceKind: sourceChain.kind,
+    destinationKind: destination.kind,
+    connectedAddress: isConnected ? address : null,
+    recipient: recipientAddress,
+    btcSender,
+    isBtcAddress: isLikelyBitcoinAddress,
+  })
+  const liveKey = livePlan.skip || belowMinimum
+    ? ''
+    : JSON.stringify([amount, privacy, sourceChain.id, sourceToken?.symbol, destination.key, livePlan.inputAddress, livePlan.recipient, integratorId])
+
+  useEffect(() => {
+    const seq = ++liveSeq.current
+    if (step !== 'form' || !configLoaded || !liveKey) {
+      setLive({ status: 'idle', quote: null, error: '', key: '' })
+      return undefined
+    }
+    setLive((prev) => ({ ...prev, status: 'loading', error: '', key: liveKey }))
+    const timer = setTimeout(async () => {
+      try {
+        const client = createClient({
+          integratorId,
+          btcAddress: isBtcSource ? livePlan.inputAddress : undefined,
+        })
+        const q = await requestQuote({
+          client,
+          privacy,
+          sourceChain,
+          sourceToken,
+          amount,
+          destination,
+          recipient: livePlan.recipient,
+          inputAddress: livePlan.inputAddress,
+          maxPasses: 1,
+        })
+        if (seq !== liveSeq.current) return
+        setLive({ status: 'ready', quote: q, error: '', key: liveKey })
+      } catch (err) {
+        if (seq !== liveSeq.current) return
+        const min = minimumFromError(err)
+        if (min) setKnownMinimum(min)
+        setLive({ status: 'error', quote: null, error: translateError(err), key: liveKey })
+      }
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [liveKey, step, configLoaded]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const liveSummary = live.status === 'ready' && live.quote
+    ? summarizeQuote(live.quote, { sourceChain, sourceToken, destination, sourceAmount: amount })
+    : null
 
   const onSelectSource = useCallback(
     async (id) => {
@@ -191,12 +287,14 @@ export default function App() {
         sourceToken,
         amount,
         destination,
-        recipient: recipient.trim(),
+        recipient: recipientAddress,
         inputAddress,
       })
       setQuote(q)
       setStep('review')
     } catch (err) {
+      const min = minimumFromError(err)
+      if (min) setKnownMinimum(min)
       setError(translateError(err))
     } finally {
       setQuoting(false)
@@ -215,7 +313,7 @@ export default function App() {
       send = `${q.inputFormatted} ${sourceToken.symbol} · ${sourceChain.name}`
       receive = `${q.outputFormatted} ${destination.symbol} · ${destination.chainName}`
     }
-    return { send, receive, recipient: recipient.trim() }
+    return { send, receive, recipient: recipientAddress }
   }
 
   async function handleConfirm() {
@@ -231,6 +329,17 @@ export default function App() {
         walletClient: isBtcSource ? undefined : walletClient,
         btcAddress: isBtcSource ? btcSender.trim() : undefined,
       })
+      // Aprobación exacta (no ilimitada) antes de placeOrder; ver lib/allowance.js.
+      if (!isBtcSource && quote.privacy && walletClient) {
+        await approveExactIfNeeded({
+          quote,
+          walletClient,
+          publicClient: getPublicClient(wagmiConfig, { chainId: sourceChain.id }),
+          chain: walletClient.chain,
+          onStatus: (s) => setPlacingStatus(s === 'reset' ? 'Primero se pone en cero la aprobación anterior…' : `Aprueba exactamente el monto a pagar en tu billetera…`),
+        })
+      }
+      setPlacingStatus('Confirma el envío en tu billetera…')
       const placed = await client.placeOrder(quote)
       const record = {
         reference: placed.reference,
@@ -254,6 +363,7 @@ export default function App() {
       setError(translateError(err))
     } finally {
       setPlacing(false)
+      setPlacingStatus('')
     }
   }
 
@@ -267,6 +377,11 @@ export default function App() {
   }
 
   const quoteIsPsbt = quote?.privacy && isBtcPsbtDeposit(quote.deposit)
+
+  // Trust u otra billetera por WalletConnect en el celular: botón para abrir la
+  // app y firmar (además del salto automático de WalletConnect).
+  const wcWalletId = isConnected && activeConnector?.id === 'walletConnect' ? readWalletConnectWallet() : null
+  const wcOpenHref = wcWalletId && isMobileBrowser() ? walletOpenLink(wcWalletId) : null
 
   const inAppBrowser = shouldTreatAsInApp() && !autoConnect.inWallet
 
@@ -283,8 +398,14 @@ export default function App() {
         </a>
         <div className="topbar-right">
           <span className="tag tag-region">LATAM / GLOBAL</span>
-          {isConnected ? (
-            <button type="button" className="btn btn-wallet is-connected" onClick={() => disconnect()} title="Desconectar">
+          {walletReady ? (
+            <button
+              type="button"
+              className="btn btn-wallet is-connected"
+              onClick={() => disconnect()}
+              title="Desconectar"
+              aria-label={`Desconectar ${shortAddress(address, 4)}`}
+            >
               {shortAddress(address, 4)}
             </button>
           ) : autoConnect.inWallet ? (
@@ -303,7 +424,7 @@ export default function App() {
           )}
         </div>
       </header>
-      {autoConnect.inWallet && !isConnected && (
+      {autoConnect.inWallet && !walletReady && (
         <div className="inwallet-connect">
           <button
             type="button"
@@ -313,7 +434,9 @@ export default function App() {
           >
             {autoConnect.isPending ? 'Conectando…' : `Conectar con ${autoConnect.shortName}`}
           </button>
-          <p className="inwallet-connect-hint">Confirma el aviso en la app para conectar tu billetera.</p>
+          {autoConnect.isPending && (
+            <p className="inwallet-connect-hint">Confirma el aviso en la app para conectar tu billetera.</p>
+          )}
           {autoConnect.connectError && (
             <p className="error-text" role="alert">{autoConnect.connectError}</p>
           )}
@@ -382,14 +505,68 @@ export default function App() {
                 />
                 {amountMode === 'receive' && (
                   <p className="fine-print">
-                    Indicas cuánto recibe el destinatario. En la revisión verás el total que pagas, con comisiones y costos de red.
+                    Escribes cuánto recibe el destinatario. Con la comisión de integración, SilentSwap no permite fijar el monto que pagas: abajo ves cuánto pagas en total.
                   </p>
                 )}
                 {amountMode === 'input' && (
                   <p className="fine-print">
-                    Con Bitcoin como origen no se puede fijar un monto exacto de destino: escribes lo que envías y en la revisión verás un estimado de lo que llega.
+                    Con Bitcoin como origen no se puede fijar un monto exacto de destino: escribes lo que envías y ves un estimado de lo que llega.
                   </p>
                 )}
+                <div className="live-quote" aria-live="polite">
+                  {belowMinimum && (
+                    <p className="error-text">El mínimo es {minimumText} USDC por envío. Sube el monto.</p>
+                  )}
+                  {!belowMinimum && livePlan.skip === 'btc-sender' && amount && (
+                    <p className="fine-print">Ingresa tu dirección Bitcoin para ver el estimado.</p>
+                  )}
+                  {live.status === 'loading' && <p className="fine-print">Calculando estimado…</p>}
+                  {live.status === 'error' && <p className="error-text">{live.error}</p>}
+                  {liveSummary && (
+                    <>
+                      <div className="live-pay">
+                        <span className="leg-label">{amountMode === 'receive' ? 'Tú pagas (estimado)' : 'Recibe el destinatario (estimado)'}</span>
+                        <span className="live-pay-amount">
+                          ≈ {amountMode === 'receive' ? liveSummary.payText : liveSummary.receiveText}
+                        </span>
+                        <span className="leg-chain">{amountMode === 'receive' ? sourceChain.name : destination.chainName}</span>
+                      </div>
+                      <div className="review-rows live-rows">
+                        {amountMode === 'receive' && (
+                          <div className="review-row">
+                            <span className="review-label">Recibe el destinatario</span>
+                            <span className="review-value">≈ {liveSummary.receiveText}</span>
+                          </div>
+                        )}
+                        {liveSummary.privacy && liveSummary.fees && (
+                          <>
+                            <div className="review-row">
+                              <span className="review-label">Comisión de servicio</span>
+                              <span className="review-value">{liveSummary.fees.service} USDC</span>
+                            </div>
+                            <div className="review-row">
+                              <span className="review-label">Comisión de integración</span>
+                              <span className="review-value">{liveSummary.fees.integrator} USDC</span>
+                            </div>
+                            {liveSummary.destCost && (
+                              <div className="review-row">
+                                <span className="review-label">Costo de puente y red</span>
+                                <span className="review-value">{liveSummary.destCost}</span>
+                              </div>
+                            )}
+                          </>
+                        )}
+                        {!liveSummary.privacy && liveSummary.fees && (
+                          <div className="review-row">
+                            <span className="review-label">Comisiones de red y ruta (aprox.)</span>
+                            <span className="review-value">${Number(liveSummary.fees.totalFeeUsd ?? 0).toFixed(2)}</span>
+                          </div>
+                        )}
+                      </div>
+                      <p className="fine-print">Estimado. Los montos exactos y el vencimiento se muestran en la revisión, antes de firmar.</p>
+                    </>
+                  )}
+                </div>
               </div>
 
               {isBtcSource && (
@@ -440,14 +617,42 @@ export default function App() {
                     <span className="chev" aria-hidden="true">▾</span>
                   </button>
                 </div>
-                <input
-                  className="text-input"
-                  placeholder={destination.kind === 'btc' ? 'Dirección Bitcoin del destinatario (bc1…)' : 'Dirección del destinatario (0x…)'}
-                  value={recipient}
-                  onChange={(e) => setRecipient(e.target.value.trim())}
-                  autoComplete="off"
-                  spellCheck="false"
-                />
+                {destination.kind === 'btc' || sendToOther ? (
+                  <>
+                    <input
+                      className="text-input"
+                      aria-label="Dirección del destinatario"
+                      placeholder={destination.kind === 'btc' ? 'Dirección Bitcoin del destinatario (bc1…)' : 'Dirección del destinatario (0x…)'}
+                      value={recipient}
+                      onChange={(e) => setRecipient(e.target.value.trim())}
+                      autoComplete="off"
+                      spellCheck="false"
+                    />
+                    {destination.kind === 'evm' && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => {
+                          setSendToOther(false)
+                          setRecipient('')
+                        }}
+                      >
+                        Recibir en mi billetera
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="recipient-self">
+                    <p className="fine-print">
+                      {isConnected
+                        ? `Lo recibes en tu billetera conectada (${shortAddress(address, 4)}).`
+                        : 'Lo recibes en la billetera que conectes.'}
+                    </p>
+                    <button type="button" className="link-btn" onClick={() => setSendToOther(true)}>
+                      Enviar a otra dirección
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="warning" role="note">
@@ -498,7 +703,7 @@ export default function App() {
           <>
             <Review
               quote={quote}
-              meta={{ sourceChain, sourceToken, destination, recipient, sourceAmount: amount }}
+              meta={{ sourceChain, sourceToken, destination, recipient: recipientAddress, sourceAmount: amount }}
               onBack={() => {
                 setStep('form')
                 setError('')
@@ -508,6 +713,12 @@ export default function App() {
               error={error}
               tick={tick}
             />
+            {placing && placingStatus && <p className="fine-print center">{placingStatus}</p>}
+            {placing && wcOpenHref && (
+              <a className="btn btn-secondary btn-block wc-open-btn" href={wcOpenHref}>
+                Abrir {walletLabel(wcWalletId)} para firmar
+              </a>
+            )}
             {quoteIsPsbt && !btcWallet && (
               <p className="fine-print center">
                 Esta cotización de Bitcoin requiere firmar desde una billetera Bitcoin compatible (UniSat, OKX o Xverse) en este navegador.

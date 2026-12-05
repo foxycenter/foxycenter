@@ -1,6 +1,5 @@
-import { formatUnitsTrim, formatUsdcAmount, formatExpiry, secondsUntil, shortAddress } from '../lib/format.js'
-import { formatUsdc } from '@silentswap/sdk'
-import { scaleDecimals } from '../lib/swap.js'
+import { formatExpiry, secondsUntil, shortAddress } from '../lib/format.js'
+import { summarizeQuote } from '../lib/quoteSummary.js'
 
 function Row({ label, value, strong, hint }) {
   return (
@@ -14,26 +13,6 @@ function Row({ label, value, strong, hint }) {
   )
 }
 
-function destCostFromQuote(quote) {
-  if (!quote?.privacy || !quote.dest) return null
-  const symbol = String(quote.dest.assetSymbol ?? '').toUpperCase()
-  if (symbol === 'USDC') {
-    const expected18 = scaleDecimals(quote.dest.expectedDestAmount ?? '0', quote.dest.assetDecimals, 18)
-    const cost = BigInt(quote.payoutAmount ?? '0') - expected18
-    if (cost > 0n) return `${formatUsdcAmount(cost.toString())} USDC`
-    return null
-  }
-  if (quote.dest.destGasUsd != null && Number(quote.dest.destGasUsd) > 0) {
-    return `≈ $${Number(quote.dest.destGasUsd).toFixed(2)}`
-  }
-  if (quote.dest.destQuoteUsd != null) {
-    const payoutUsd = Number(formatUsdc(quote.payoutAmount ?? '0'))
-    const cost = payoutUsd - Number(quote.dest.destQuoteUsd)
-    if (cost > 0.004) return `≈ $${cost.toFixed(2)}`
-  }
-  return null
-}
-
 // Pantalla de revisión confiable: muestra lo que recibe el destinatario, el total
 // que pagas, las comisiones y el vencimiento ANTES de llamar a placeOrder.
 export default function Review({ quote, meta, onBack, onConfirm, placing, error, tick }) {
@@ -41,37 +20,7 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
   const privacy = quote.privacy
   const remaining = privacy ? secondsUntil(quote.expiresAt) : null
   const expired = remaining !== null && remaining <= 0
-  const btcSource = meta.sourceChain.kind === 'btc'
-  const destCost = destCostFromQuote(quote)
-
-  let payText = ''
-  let receiveText = ''
-  let minText = null
-  if (privacy) {
-    if (quote.sourceInput) {
-      payText = `${formatUnitsTrim(quote.sourceInput.amount, quote.sourceInput.decimals, 6)} ${quote.sourceInput.asset}`
-    } else if (btcSource) {
-      payText = `${meta.sourceAmount} BTC`
-    } else {
-      payText = `${formatUsdcAmount(quote.amount)} USDC`
-    }
-    if (quote.dest) {
-      receiveText = `${formatUnitsTrim(quote.dest.expectedDestAmount, quote.dest.assetDecimals, 8)} ${quote.dest.assetSymbol}`
-      minText = `${formatUnitsTrim(quote.dest.minDestAmount, quote.dest.assetDecimals, 8)} ${quote.dest.assetSymbol}`
-    } else {
-      receiveText = `${formatUsdcAmount(quote.payoutAmount)} USDC`
-    }
-  } else {
-    payText = `${quote.inputFormatted} ${meta.sourceToken.symbol}`
-    receiveText = `${quote.outputFormatted} ${meta.destination.symbol}`
-  }
-
-  const fees = privacy
-    ? {
-        service: formatUsdcAmount(quote.serviceFee ?? '0'),
-        integrator: formatUsdcAmount(quote.integratorFee ?? '0'),
-      }
-    : quote.fees ?? null
+  const { btcSource, payText, receiveText, minText, fees, destCost } = summarizeQuote(quote, meta)
 
   return (
     <section className="card review" aria-labelledby="review-title">
