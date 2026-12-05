@@ -96,6 +96,17 @@ export function detectWalletDappBrowser(ua, ethereum) {
   return null
 }
 
+// Id de la billetera cuando la página está abierta DENTRO de su navegador dapp
+// (Trust, MetaMask móvil, OKX…). En escritorio devuelve null: una extensión
+// (MetaMask, Rabby…) no convierte la página en "navegador de billetera"; se usa
+// la lista normal de «Conectar billetera».
+export function walletBrowserIdForPage(ua, ethereum) {
+  const env = detectEnvironment(ua)
+  if (env.kind === 'wallet' && env.walletId) return env.walletId
+  if (env.os === 'desktop') return null
+  return detectWalletDappBrowser(ua, ethereum)
+}
+
 export function providerForWallet(walletId, ethereum) {
   const providers = listInjectedProviders(ethereum)
   if (walletId) {

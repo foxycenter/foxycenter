@@ -15,6 +15,8 @@
 // una sesión vieja en el almacenamiento, no se reconecta sola.
 import { disconnect, reconnect } from '@wagmi/core'
 import { clearStaleWalletConnectData } from './wcStorage.js'
+import { allowWalletConnection, blockWalletConnection } from './connectGate.js'
+import { forgetWalletConnectWallet } from './wcRequestRedirect.js'
 
 export const WC_PENDING_KEY = 'foxyswap.wc.pendingPairingAt'
 
@@ -126,6 +128,9 @@ async function doResume(config) {
   }
   const connector = findWalletConnectConnector(config)
   if (!connector) return false
+  // Es la única reconexión permitida sin clic: el usuario inició este
+  // emparejamiento hace menos de 5 minutos.
+  allowWalletConnection()
   const provider = await connector.getProvider?.().catch(() => null)
   if (!provider) return false
   if (provider.session) {
@@ -141,13 +146,65 @@ async function doResume(config) {
   return connected
 }
 
-// Cierra la conexión en la página y borra la sesión WalletConnect guardada.
+// Claves de wagmi en localStorage (prefijo "wagmi."): conexión guardada
+// (wagmi.store), último conector (wagmi.recentConnectorId), cadenas pedidas por
+// WalletConnect y la marca "connected" del conector inyectado. Se conservan las
+// marcas "<conector>.disconnected": hacen que el próximo clic en MetaMask vuelva
+// a mostrar el selector de cuentas.
+export function clearWagmiStorage(storage = safeStorage()) {
+  if (!storage) return []
+  const removed = []
+  try {
+    const keys = []
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i)
+      if (key) keys.push(key)
+    }
+    for (const key of keys) {
+      if (!key.startsWith('wagmi.')) continue
+      if (key.endsWith('.disconnected')) continue
+      storage.removeItem(key)
+      removed.push(key)
+    }
+  } catch {
+    // almacenamiento no disponible
+  }
+  return removed
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))])
+}
+
+// Billeteras inyectadas (MetaMask, Rabby…): retira el permiso del sitio para
+// que una visita nueva no vea la cuenta. No todas lo soportan: se ignoran los
+// errores y no se espera más de 2 s.
+export async function revokeInjectedPermissions(provider, timeoutMs = 2000) {
+  if (!provider || typeof provider.request !== 'function') return false
+  try {
+    await withTimeout(
+      provider.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }),
+      timeoutMs,
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Cierra la conexión en la página y borra la sesión guardada (WalletConnect y wagmi).
 export async function disconnectWallet(config, storage = safeStorage()) {
+  blockWalletConnection()
   clearWalletConnectPairingStarted(storage)
+  forgetWalletConnectWallet(storage)
   const current = config?.state?.connections?.get?.(config.state.current)
   const usingWalletConnect = current?.connector?.id === 'walletConnect'
   const connector = usingWalletConnect ? findWalletConnectConnector(config) : null
   const provider = connector ? await connector.getProvider?.().catch(() => null) : null
+  if (current?.connector && !usingWalletConnect && current.connector.type === 'injected') {
+    const injectedProvider = await current.connector.getProvider?.().catch(() => null)
+    await revokeInjectedPermissions(injectedProvider)
+  }
   try {
     if (config?.state?.current) await disconnect(config)
   } catch {
@@ -161,4 +218,5 @@ export async function disconnectWallet(config, storage = safeStorage()) {
   const wc = findWalletConnectConnector(config)
   const wcProvider = provider ?? (wc ? await wc.getProvider?.().catch(() => null) : null)
   await clearStaleWalletConnectData(wcProvider)
+  clearWagmiStorage(storage)
 }

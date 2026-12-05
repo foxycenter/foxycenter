@@ -2,7 +2,8 @@ import { createConfig, http, injected } from 'wagmi'
 import { walletConnect } from 'wagmi/connectors'
 import { getEvmViemChains } from './lib/chains.js'
 import { getRequestProvider } from './lib/injected.js'
-import { REOWN_PROJECT_ID } from './lib/walletconnect.js'
+import { installConnectionGate } from './lib/connectGate.js'
+import { REOWN_PROJECT_ID, walletConnectMetadata, walletConnectOrigin } from './lib/walletconnect.js'
 
 const chains = getEvmViemChains()
 
@@ -27,7 +28,7 @@ const connectors = [
 ]
 
 if (WALLETCONNECT_PROJECT_ID) {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://foxycenter.org'
+  const origin = walletConnectOrigin()
   connectors.push(
     walletConnect({
       projectId: WALLETCONNECT_PROJECT_ID,
@@ -37,17 +38,9 @@ if (WALLETCONNECT_PROJECT_ID) {
       // Evita que wagmi borre una sesión WalletConnect ya aprobada al volver a
       // la página (móvil) si la lista de cadenas "solicitadas" no coincide.
       isNewChainsStale: false,
-      metadata: {
-        name: 'FoxySwap',
-        description: 'Swap privado entre cadenas',
-        url: origin,
-        icons: [`${origin}/brand/foxy-head-180.png`],
-        // Ayuda a que la billetera sepa a dónde volver (no siempre lo respeta en Android).
-        redirect: {
-          native: 'https://foxycenter.org',
-          universal: 'https://foxycenter.org',
-        },
-      },
+      // url y redirect (native + universal) son el origen de ESTA página, no
+      // siempre foxycenter.org: si no, Trust devuelve a producción.
+      metadata: walletConnectMetadata(origin),
     }),
   )
 }
@@ -58,3 +51,7 @@ export const wagmiConfig = createConfig({
   multiInjectedProviderDiscovery: true,
   transports: Object.fromEntries(chains.map((c) => [c.id, http()])),
 })
+
+// Sin clic no hay conexión: revierte la conexión automática que hace el conector
+// inyectado (MetaMask) al cargar si el sitio ya tenía permiso.
+installConnectionGate(wagmiConfig)

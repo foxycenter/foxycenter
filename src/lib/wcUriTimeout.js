@@ -43,8 +43,10 @@ export function clearWcRetry(storage = store()) {
 
 // Decide qué hacer cuando pasan 15 s sin URI.
 // alreadyAutoRetried: ya se hizo el reintento automático (esta carga viene de él).
-export function nextStepAfterUriTimeout({ hasUri, alreadyAutoRetried }) {
+export function nextStepAfterUriTimeout({ hasUri, alreadyAutoRetried, originDenied }) {
   if (hasUri) return 'none'
+  // Recargar no cambia la lista de orígenes de Reown: mostrar el error ya.
+  if (originDenied) return 'show-error'
   if (!alreadyAutoRetried) return 'auto-retry'
   return 'show-error'
 }

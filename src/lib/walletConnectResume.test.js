@@ -2,13 +2,16 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   adoptStoredWalletConnectSession,
+  clearWagmiStorage,
   clearWalletConnectPairingStarted,
   disconnectWallet,
   isPendingPairingActive,
   isSessionFromPendingPairing,
   markWalletConnectPairingStarted,
   readWalletConnectPairingStarted,
+  revokeInjectedPermissions,
 } from './walletConnectResume.js'
+import { allowWalletConnection, isWalletConnectionAllowed } from './connectGate.js'
 
 function memoryStorage() {
   const m = new Map()
@@ -109,4 +112,63 @@ test('disconnectWallet borra la marca y cierra la sesión WalletConnect', async 
   assert.equal(readWalletConnectPairingStarted(st), null)
   assert.equal(providerDisconnected, 1)
   assert.equal(provider.session, undefined)
+})
+
+// localStorage con key()/length, como el del navegador.
+function browserStorage(initial = {}) {
+  const m = new Map(Object.entries(initial))
+  return {
+    get length() {
+      return m.size
+    },
+    key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+    keys: () => [...m.keys()],
+  }
+}
+
+test('clearWagmiStorage borra la conexión guardada y conserva las marcas .disconnected', () => {
+  const st = browserStorage({
+    'wagmi.store': '{"state":{}}',
+    'wagmi.recentConnectorId': '"io.metamask"',
+    'wagmi.injected.connected': 'true',
+    'wagmi.walletConnect.requestedChains': '[56]',
+    'wagmi.io.metamask.disconnected': 'true',
+    'foxyswap.otra': '1',
+  })
+  clearWagmiStorage(st)
+  assert.deepEqual(st.keys().sort(), ['foxyswap.otra', 'wagmi.io.metamask.disconnected'])
+})
+
+test('revokeInjectedPermissions pide wallet_revokePermissions e ignora errores', async () => {
+  const calls = []
+  const ok = { request: async (a) => calls.push(a) }
+  assert.equal(await revokeInjectedPermissions(ok), true)
+  assert.deepEqual(calls[0], { method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] })
+  const failing = { request: async () => { throw new Error('Method not supported') } }
+  assert.equal(await revokeInjectedPermissions(failing), false)
+  const hanging = { request: () => new Promise(() => {}) }
+  const started = Date.now()
+  await revokeInjectedPermissions(hanging, 50)
+  assert.ok(Date.now() - started < 1000)
+  assert.equal(await revokeInjectedPermissions(null), false)
+})
+
+test('disconnectWallet con MetaMask: revoca permisos, borra wagmi.* y cierra la compuerta', async () => {
+  allowWalletConnection()
+  const st = browserStorage({ 'wagmi.store': '{}', 'wagmi.recentConnectorId': '"io.metamask"' })
+  const requests = []
+  const provider = { request: async (a) => requests.push(a.method) }
+  const connector = { id: 'io.metamask', type: 'injected', getProvider: async () => provider }
+  const config = {
+    state: { current: 'uid1', connections: new Map([['uid1', { connector }]]) },
+    connectors: [connector],
+  }
+  await disconnectWallet(config, st)
+  assert.deepEqual(requests, ['wallet_revokePermissions'])
+  assert.equal(st.getItem('wagmi.store'), null)
+  assert.equal(st.getItem('wagmi.recentConnectorId'), null)
+  assert.equal(isWalletConnectionAllowed(), false)
 })
