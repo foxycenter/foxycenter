@@ -78,6 +78,12 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
         )}
       </div>
 
+      {privacy && !btcSource && meta.sourceAmount && (
+        <p className="fine-print">
+          Escribiste que el destinatario reciba {meta.sourceAmount} {meta.destination.symbol}. SilentSwap ajusta el pago para que reciba al menos eso: el costo de puente y red y las comisiones se suman a lo que pagas, y el monto que llega puede quedar unos centavos por encima.
+        </p>
+      )}
+
       {btcSource && (
         <p className="fine-print">
           Con Bitcoin como origen la cotización es por el monto que envías, no por un monto exacto de destino. Lo que recibe el destinatario es un estimado.

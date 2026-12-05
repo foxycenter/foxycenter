@@ -7,6 +7,7 @@
 // aprueba antes exactamente el monto que el SDK va a exigir, con el mismo
 // token, spender, cadena y monto que usa el SDK (allowanceTarget/hasAllowance).
 import { isAddress } from 'viem'
+import { WalletChainError } from './walletChain.js'
 import { ERC20_ALLOWANCE_ABI, NATIVE_TOKEN_SENTINEL, isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 
 // Igual que SilentSwap.allowanceTarget + el monto de hasAllowance. Solo para
@@ -35,9 +36,15 @@ export function allowanceRequirement(quote) {
 
 // Aprueba exactamente `amount` si la asignación actual no alcanza.
 // publicClient: cliente de lectura en la cadena del token. walletClient: viem.
-export async function approveExactIfNeeded({ quote, walletClient, publicClient, chain, onStatus }) {
+// resolveChain(chainId) devuelve la cadena viem del token a aprobar. La red NUNCA
+// se toma de walletClient.chain (puede venir desactualizada, p. ej. Ethereum).
+export async function approveExactIfNeeded({ quote, walletClient, publicClient, resolveChain, onStatus }) {
   const need = allowanceRequirement(quote)
   if (!need) return { approved: false, reason: 'not-needed' }
+  const chain = resolveChain?.(need.chainId)
+  if (!chain || Number(chain.id) !== need.chainId) {
+    throw new WalletChainError('no-chain', need.chainId, `Red ${need.chainId} no disponible`)
+  }
   const account = walletClient?.account
   if (!account || !publicClient) return { approved: false, reason: 'no-wallet' }
   const read = () =>

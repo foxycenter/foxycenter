@@ -136,7 +136,9 @@ function nextUsdcBudget(budget, received, target) {
   if (received <= 0n) return budget
   let next = (budget * target + received - 1n) / received
   next = next + (next * 15n) / 10000n
-  if (next <= budget) next = budget + budget / 500n + 1n
+  // Si faltó monto, el siguiente presupuesto debe subir; si sobró (sonda de
+  // precio de BTC) puede bajar.
+  if (received < target && next <= budget) next = budget + budget / 500n + 1n
   return next
 }
 
@@ -186,20 +188,37 @@ export async function requestQuote({
   const destDecimals = destination.decimals
   const target = parseUnits(String(amount), destDecimals)
   let last = null
+  let budgetBefore = 0n
 
   if (privacy) {
-    let budget =
-      destination.kind === 'btc' ? parseUsdc('50') : scaleDecimals(target, destDecimals, USDC_DECIMALS)
+    const toBtc = destination.kind === 'btc'
+    // BTC: el monto escrito está en BTC. La primera cotización (50 USDC) solo
+    // sirve para conocer el precio; luego se ajusta el presupuesto al monto en BTC.
+    let budget = toBtc ? parseUsdc('50') : scaleDecimals(target, destDecimals, USDC_DECIMALS)
     for (let pass = 0; pass < passes; pass += 1) {
       if (pass > 0) await sleep(PASS_GAP_MS)
+      const used = budget
       try {
         last = await client.quote(buildQuoteRequest({ ...base, outputAmount: budget }))
       } catch (err) {
         if (last && isRetryableQuoteError(err)) return last
+        if (toBtc && last && err?.code === 'amount_below_minimum' && err.limitAmount) {
+          // Mínimo expresado en BTC (con el precio de la cotización anterior).
+          const prevReceived = expectedReceive(last, destDecimals)
+          const prevBudget = budgetBefore
+          if (prevReceived > 0n && prevBudget > 0n) {
+            err.minDest = { raw: (prevReceived * BigInt(err.limitAmount)) / prevBudget, decimals: destDecimals, symbol: destination.symbol }
+          }
+        }
         throw err
       }
+      budgetBefore = used
       const received = expectedReceive(last, destDecimals)
-      if (received >= target) return last
+      // EVM: basta con cubrir el monto. BTC: además no pasarse más de 1 %.
+      const covered = received >= target
+      const tight = !toBtc || received <= target + target / 100n
+      if (covered && tight) return last
+      if (received <= 0n) return last
       budget = nextUsdcBudget(budget, received, target)
     }
     return last
@@ -287,4 +306,17 @@ export function isBelowKnownMinimum(amount, minimum) {
   } catch {
     return false
   }
+}
+
+// ¿Se puede usar la cotización en vivo como cotización de la revisión? Solo si
+// es la misma consulta (mismos montos y direcciones reales), es privada y le
+// quedan al menos `minSeconds` de vigencia: así la revisión muestra los mismos
+// números que el estimado.
+export function canReuseLiveQuote({ live, key, realInput, realRecipient, now = Date.now(), minSeconds = 60 }) {
+  if (!live || live.status !== 'ready' || !live.quote || !key || live.key !== key) return false
+  if (!live.quote.privacy || !realInput || !realRecipient) return false
+  const exp = Number(live.quote.expiresAt)
+  if (!Number.isFinite(exp) || exp <= 0) return false
+  const expMs = exp > 1e12 ? exp : exp * 1000
+  return expMs - now >= minSeconds * 1000
 }

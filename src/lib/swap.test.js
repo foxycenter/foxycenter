@@ -93,3 +93,85 @@ test('requestQuote con maxPasses 1 pide una sola cotización (estimado en vivo)'
   assert.equal(calls, 1)
   assert.ok(q)
 })
+
+// ---- BTC como destino y consistencia estimado/revisión ----
+import { canReuseLiveQuote } from './swap.js'
+
+function btcClient(priceUsdcPerBtc, seen) {
+  // Cotiza exact-output: devuelve los satoshis que equivalen al presupuesto en USDC.
+  return {
+    async quote(req) {
+      const budget = req.outputs[0].amount // USDC 18 dec
+      seen.push(budget)
+      const sats = (budget * 100_000_000n) / (BigInt(priceUsdcPerBtc) * 10n ** 18n)
+      return { privacy: true, amount: budget, payoutAmount: budget.toString(), dest: { expectedDestAmount: sats.toString(), assetDecimals: 8, assetSymbol: 'BTC' } }
+    },
+  }
+}
+const btcDest = { kind: 'btc', chainId: 20000000000001, decimals: 8, symbol: 'BTC', btcDest: { kind: 'utxo' } }
+const evmSrc = { id: 56, kind: 'evm' }
+const usdcTok = { symbol: 'USDC', decimals: 18 }
+
+test('BTC destino: 0.001 BTC se cotiza por su equivalente en USDC, no por 50 USDC fijos', async () => {
+  const seen = []
+  const q = await requestQuote({
+    client: btcClient(100_000, seen), privacy: true, sourceChain: evmSrc, sourceToken: usdcTok,
+    amount: '0.001', destination: btcDest, recipient: 'bc1qxyz', inputAddress: ME,
+  })
+  const final = seen[seen.length - 1]
+  assert.equal(seen[0], parseUsdc('50')) // sonda de precio
+  assert.ok(final >= parseUsdc('100') && final < parseUsdc('101.5'), `final=${final}`) // 0.001 BTC ≈ 100 USDC
+  const got = BigInt(q.dest.expectedDestAmount)
+  assert.ok(got >= 100_000n && got <= 101_000n, `sats=${got}`)
+})
+
+test('BTC destino: un monto chico no se infla al piso de 50 USDC', async () => {
+  const seen = []
+  const q = await requestQuote({
+    client: btcClient(100_000, seen), privacy: true, sourceChain: evmSrc, sourceToken: usdcTok,
+    amount: '0.0002', destination: btcDest, recipient: 'bc1qxyz', inputAddress: ME,
+  })
+  assert.ok(BigInt(q.dest.expectedDestAmount) <= 20_200n)
+  assert.ok(seen[seen.length - 1] < parseUsdc('21'))
+})
+
+test('BTC destino bajo el mínimo: el error trae el mínimo en BTC', async () => {
+  let n = 0
+  const client = {
+    async quote(req) {
+      n += 1
+      if (n === 1) return { privacy: true, amount: req.outputs[0].amount, payoutAmount: req.outputs[0].amount.toString(), dest: { expectedDestAmount: '50000', assetDecimals: 8, assetSymbol: 'BTC' } }
+      throw new AmountOutOfRangeError('amount_below_minimum', { payoutAmount: '1', minPayoutAmount: parseUsdc('10').toString(), usdcDecimals: 18 })
+    },
+  }
+  await assert.rejects(
+    requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.00001', destination: btcDest, recipient: 'bc1qxyz', inputAddress: ME }),
+    (e) => e.minDest?.symbol === 'BTC' && e.minDest.raw === 10000n,
+  )
+})
+
+test('revisión reutiliza el estimado solo si es la misma consulta y sigue vigente', () => {
+  const now = 1_800_000_000_000
+  const live = { status: 'ready', key: 'k', quote: { privacy: true, expiresAt: now / 1000 + 120 } }
+  const ok = { live, key: 'k', realInput: ME, realRecipient: ME, now }
+  assert.equal(canReuseLiveQuote(ok), true)
+  assert.equal(canReuseLiveQuote({ ...ok, key: 'otra' }), false)
+  assert.equal(canReuseLiveQuote({ ...ok, realInput: null }), false)
+  assert.equal(canReuseLiveQuote({ ...ok, now: now + 100_000 }), false) // vence en < 60 s
+  assert.equal(canReuseLiveQuote({ ...ok, live: { ...live, status: 'loading' } }), false)
+  assert.equal(canReuseLiveQuote({ ...ok, live: { ...live, quote: { privacy: false } } }), false)
+})
+
+test('EVM: la cotización itera hasta cubrir lo escrito (estimado = revisión)', async () => {
+  const dest = { kind: 'evm', chainId: 8453, decimals: 6, symbol: 'USDC' }
+  // El destino recibe 0.4 % menos que el presupuesto (costo de puente).
+  const client = {
+    async quote(req) {
+      const budget = req.outputs[0].amount
+      const got = ((budget * 996n) / 1000n) / 10n ** 12n
+      return { privacy: true, amount: budget, payoutAmount: budget.toString(), dest: { expectedDestAmount: got.toString(), assetDecimals: 6, assetSymbol: 'USDC' } }
+    },
+  }
+  const q = await requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '20', destination: dest, recipient: ME, inputAddress: ME })
+  assert.ok(BigInt(q.dest.expectedDestAmount) >= 20_000_000n)
+})

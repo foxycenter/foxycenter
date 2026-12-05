@@ -8,7 +8,8 @@ import {
   WalletAdapterRequiredError,
   WalletAddressMismatchError,
 } from '@silentswap/sdk'
-import { formatUsdcAmount } from './format.js'
+import { formatUnitsTrim, formatUsdcAmount } from './format.js'
+import { WalletChainError } from './walletChain.js'
 
 const API_ERRORS = {
   amount_below_minimum: 'El monto es menor que el mínimo permitido para esta ruta.',
@@ -55,6 +56,9 @@ export function translateError(error) {
   if (error instanceof AmountOutOfRangeError) {
     const limit = error.limitAmount ? formatUsdcAmount(error.limitAmount) : null
     if (error.code === 'amount_below_minimum') {
+      if (error.minDest && limit) {
+        return `El monto es menor que el mínimo: ${limit} USDC, unos ${formatUnitsTrim(error.minDest.raw, error.minDest.decimals, 8)} ${error.minDest.symbol}. Sube el monto.`
+      }
       return limit
         ? `El monto es menor que el mínimo: ${limit} USDC por destinatario.`
         : API_ERRORS.amount_below_minimum
@@ -87,11 +91,33 @@ export function translateError(error) {
     return `No se pudo completar la solicitud (código ${error.status}).`
   }
 
+  if (error instanceof WalletChainError) {
+    if (error.code === 'still-wrong-chain' || error.code === 'client-wrong-chain')
+      return 'Tu billetera sigue en otra red. Cambia a la red de origen en la billetera y vuelve a intentar.'
+    return 'No se pudo cambiar la red de la billetera. Cámbiala a la red de origen y vuelve a intentar.'
+  }
+
   const msg = String(error?.shortMessage ?? error?.message ?? '')
+  const code = error?.code ?? error?.cause?.code
+  if (/does not match the target chain|chain mismatch|ChainMismatch|ConnectorChainMismatch/i.test(msg) || error?.name === 'ChainMismatchError')
+    return 'Tu billetera está en una red distinta a la de origen. Cambia de red en la billetera y vuelve a intentar.'
+  if (code === 4902 || /unrecognized chain|chain.*not (been )?added|ChainNotConfigured/i.test(msg))
+    return 'Tu billetera no tiene esa red agregada. Agrégala en la billetera y vuelve a intentar.'
+  if (code === -32002 || /already pending|request.*pending/i.test(msg))
+    return 'Ya hay una solicitud abierta en tu billetera. Ábrela y confírmala o recházala, y vuelve a intentar.'
+  if (/connector not connected|ConnectorNotConnected|not connected/i.test(msg))
+    return 'La billetera no está conectada. Conéctala y vuelve a intentar.'
+  if (/allowance|approve/i.test(msg) && /revert/i.test(msg))
+    return 'La aprobación del token no se completó. No se envió el swap. Vuelve a intentar.'
+  if (/gas required exceeds|exceeds the balance|insufficient funds for gas/i.test(msg))
+    return 'No alcanza el saldo para pagar la comisión de red (gas) en esa red.'
+  if (/timeout|timed out/i.test(msg))
+    return 'La operación tardó demasiado. Revisa tu billetera e intenta de nuevo.'
   if (/failed to fetch|networkerror|load failed/i.test(msg))
     return 'No hay conexión con el servicio de intercambio. Revisa tu conexión e intenta de nuevo.'
   if (/insufficient funds/i.test(msg))
     return 'Saldo insuficiente en la billetera para pagar el monto y la comisión de red.'
-  if (msg) return `Ocurrió un error: ${msg}`
+  if (msg && typeof console !== 'undefined') console.warn('[FoxySwap] error sin traducción:', msg)
+  if (msg) return 'Ocurrió un error inesperado y no se envió nada. Intenta de nuevo; si se repite, recarga la página.'
   return 'Ocurrió un error inesperado. Intenta de nuevo.'
 }

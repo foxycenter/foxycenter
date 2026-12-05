@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount, useSwitchChain, useWalletClient } from 'wagmi'
-import { getPublicClient } from '@wagmi/core'
+import { getPublicClient, getWalletClient, switchChain as switchChainAction } from '@wagmi/core'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
 import WalletSheet from './components/WalletSheet.jsx'
@@ -23,6 +23,7 @@ import {
 import { loadIntegratorConfig } from './lib/config.js'
 import { connectBitcoinWallet, detectBitcoinWallet, isLikelyBitcoinAddress } from './lib/bitcoin.js'
 import {
+  canReuseLiveQuote,
   createClient,
   effectiveRecipient,
   isBelowKnownMinimum,
@@ -33,6 +34,7 @@ import {
   requestQuote,
 } from './lib/swap.js'
 import { approveExactIfNeeded } from './lib/allowance.js'
+import { ensureWalletOnChain } from './lib/walletChain.js'
 import { summarizeQuote } from './lib/quoteSummary.js'
 import { readWalletConnectWallet, walletOpenLink } from './lib/wcRequestRedirect.js'
 import { walletLabel } from './lib/injected.js'
@@ -225,7 +227,6 @@ export default function App() {
           destination,
           recipient: livePlan.recipient,
           inputAddress: livePlan.inputAddress,
-          maxPasses: 1,
         })
         if (seq !== liveSeq.current) return
         setLive({ status: 'ready', quote: q, error: '', key: liveKey })
@@ -270,6 +271,18 @@ export default function App() {
     }
     if (validation) {
       setError(validation)
+      return
+    }
+    // Misma consulta que el estimado y aún vigente: se usa tal cual, así la
+    // revisión muestra exactamente los mismos números.
+    if (canReuseLiveQuote({
+      live,
+      key: liveKey,
+      realInput: isBtcSource ? btcSender.trim() : address,
+      realRecipient: recipientAddress,
+    }) && livePlan.inputAddress === (isBtcSource ? btcSender.trim() : address) && livePlan.recipient === recipientAddress) {
+      setQuote(live.quote)
+      setStep('review')
       return
     }
     setQuoting(true)
@@ -321,21 +334,32 @@ export default function App() {
     setError('')
     setPlacing(true)
     try {
-      if (!isBtcSource && walletClient && walletChainId !== sourceChain.id) {
-        await switchChainAsync({ chainId: sourceChain.id })
+      // Billetera en la red de origen y cliente fijado a ESA red (nunca Ethereum
+      // por un cliente viejo). Ver lib/walletChain.js.
+      let signer
+      if (!isBtcSource) {
+        setPlacingStatus('Verificando la red de tu billetera…')
+        signer = await ensureWalletOnChain(sourceChain.id, {
+          getWalletChainId: async () => {
+            const conn = wagmiConfig.state.connections.get(wagmiConfig.state.current)
+            return conn?.connector?.getChainId ? conn.connector.getChainId() : walletChainId
+          },
+          switchChain: ({ chainId }) => switchChainAction(wagmiConfig, { chainId }),
+          getClient: ({ chainId }) => getWalletClient(wagmiConfig, { chainId }),
+        })
       }
       const client = createClient({
         integratorId,
-        walletClient: isBtcSource ? undefined : walletClient,
+        walletClient: isBtcSource ? undefined : signer,
         btcAddress: isBtcSource ? btcSender.trim() : undefined,
       })
       // Aprobación exacta (no ilimitada) antes de placeOrder; ver lib/allowance.js.
-      if (!isBtcSource && quote.privacy && walletClient) {
+      if (!isBtcSource && quote.privacy && signer) {
         await approveExactIfNeeded({
           quote,
-          walletClient,
+          walletClient: signer,
           publicClient: getPublicClient(wagmiConfig, { chainId: sourceChain.id }),
-          chain: walletClient.chain,
+          resolveChain: (id) => findSourceChain(id)?.viemChain ?? null,
           onStatus: (s) => setPlacingStatus(s === 'reset' ? 'Primero se pone en cero la aprobación anterior…' : `Aprueba exactamente el monto a pagar en tu billetera…`),
         })
       }
@@ -498,14 +522,24 @@ export default function App() {
                   id="amount"
                   className="amount-input"
                   inputMode="decimal"
-                  placeholder="0.00"
+                  placeholder={amountMode === 'receive' && destination.kind === 'btc' ? '0.001' : '0.00'}
                   value={amount}
                   onChange={(e) => setAmount(normalizeAmountInput(e.target.value))}
                   autoComplete="off"
                 />
-                {amountMode === 'receive' && (
+                {amountMode === 'receive' && destination.kind === 'evm' && (
                   <p className="fine-print">
-                    Escribes cuánto recibe el destinatario. Con la comisión de integración, SilentSwap no permite fijar el monto que pagas: abajo ves cuánto pagas en total.
+                    Escribes cuánto recibe el destinatario (al menos ese monto). Con la comisión de integración, SilentSwap no permite fijar el monto que pagas: abajo ves cuánto pagas en total.
+                  </p>
+                )}
+                {amountMode === 'receive' && destination.kind === 'btc' && (
+                  <p className="fine-print">
+                    Escribe el monto <strong>en BTC</strong> que recibe el destinatario (por ejemplo 0.001). Abajo ves cuánto pagas en {sourceToken?.symbol ?? 'tu moneda'}.
+                  </p>
+                )}
+                {amountMode === 'receive' && destination.kind === 'btc' && Number(amount) >= 1 && (
+                  <p className="error-text">
+                    Escribiste {amount} BTC. El monto de destino va en BTC, no en dólares: ¿quisiste escribir una cantidad menor, como 0.001?
                   </p>
                 )}
                 {amountMode === 'input' && (
