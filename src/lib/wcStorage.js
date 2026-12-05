@@ -6,7 +6,7 @@
 export const WC_RETRY_KEY = 'foxyswap.wc.uriRetry'
 const WC_DB = 'WALLET_CONNECT_V2_INDEXED_DB'
 
-function deleteDatabase(name, timeoutMs = 3000) {
+export function deleteDatabase(name, timeoutMs = 3000) {
   return new Promise((resolve) => {
     let done = false
     const finish = () => {
@@ -27,7 +27,7 @@ function deleteDatabase(name, timeoutMs = 3000) {
   })
 }
 
-function clearLocalStorageKeys(storage) {
+export function clearLocalStorageKeys(storage) {
   try {
     const keys = []
     for (let i = 0; i < storage.length; i += 1) {
@@ -81,4 +81,25 @@ export async function clearStaleWalletConnectData(provider) {
   }
   if (typeof indexedDB !== 'undefined') await deleteDatabase(WC_DB)
   if (typeof localStorage !== 'undefined') clearLocalStorageKeys(localStorage)
+}
+
+// Versiones sin dependencias del navegador para el arranque (ver
+// walletConnectResume.guardWalletSession).
+export function deleteWalletConnectDatabase() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve()
+  return deleteDatabase(WC_DB)
+}
+
+export function clearWalletConnectLocalKeys(storage) {
+  const removed = []
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i)
+      if (key && (key.startsWith('wc@2:') || key.startsWith('wc_'))) removed.push(key)
+    }
+    removed.forEach((key) => storage.removeItem(key))
+  } catch {
+    // almacenamiento no disponible
+  }
+  return removed
 }

@@ -10,11 +10,13 @@
 //  - Además, con isNewChainsStale (por defecto true) wagmi borra esa sesión
 //    guardada en la siguiente carga porque no hay "requestedChains".
 //
-// Solo se retoma un emparejamiento iniciado hace menos de 5 minutos (el usuario
-// aprobó en Trust y Chrome recargó la pestaña). Una visita nueva, aunque quede
-// una sesión vieja en el almacenamiento, no se reconecta sola.
+// REGLA (José): ninguna billetera queda "pegada" ni se reconecta en una visita
+// nueva. Solo se retoma un emparejamiento que el usuario inició en ESTA pestaña
+// hace menos de 5 minutos: la marca vive en sessionStorage (muere con la
+// pestaña, también con una Chrome Custom Tab) y se consume al conectar. Al
+// cargar sin marca vigente se borra la sesión guardada (ver guardWalletSession).
 import { disconnect, reconnect } from '@wagmi/core'
-import { clearStaleWalletConnectData } from './wcStorage.js'
+import { clearStaleWalletConnectData, clearWalletConnectLocalKeys, deleteWalletConnectDatabase } from './wcStorage.js'
 import { allowWalletConnection, blockWalletConnection } from './connectGate.js'
 import { forgetWalletConnectWallet } from './wcRequestRedirect.js'
 
@@ -31,7 +33,17 @@ function safeStorage() {
   }
 }
 
-export function markWalletConnectPairingStarted(now = Date.now(), storage = safeStorage()) {
+// La marca de "conexión en curso" vive en sessionStorage: es de esta pestaña y
+// desaparece al cerrarla. localStorage (compartido entre visitas) NO se usa.
+function safeSessionStorage() {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage : null
+  } catch {
+    return null
+  }
+}
+
+export function markWalletConnectPairingStarted(now = Date.now(), storage = safeSessionStorage()) {
   try {
     storage?.setItem(WC_PENDING_KEY, String(now))
   } catch {
@@ -39,7 +51,7 @@ export function markWalletConnectPairingStarted(now = Date.now(), storage = safe
   }
 }
 
-export function readWalletConnectPairingStarted(storage = safeStorage()) {
+export function readWalletConnectPairingStarted(storage = safeSessionStorage()) {
   try {
     const raw = storage?.getItem(WC_PENDING_KEY)
     const value = raw ? Number(raw) : NaN
@@ -49,12 +61,26 @@ export function readWalletConnectPairingStarted(storage = safeStorage()) {
   }
 }
 
-export function clearWalletConnectPairingStarted(storage = safeStorage()) {
+export function clearWalletConnectPairingStarted(storage = safeSessionStorage()) {
   try {
     storage?.removeItem(WC_PENDING_KEY)
   } catch {
     // ignorar
   }
+}
+
+// Marca vieja de versiones anteriores (localStorage, compartida entre visitas):
+// ya no se lee nunca; se borra para que no quede nada pegado.
+export function purgeLegacyPairingMarker(storage = safeStorage()) {
+  try {
+    if (storage?.getItem(WC_PENDING_KEY) != null) {
+      storage.removeItem(WC_PENDING_KEY)
+      return true
+    }
+  } catch {
+    // ignorar
+  }
+  return false
 }
 
 // Una solicitud de conexión WalletConnect vence a los 5 minutos: la sesión
@@ -107,6 +133,41 @@ export async function adoptStoredWalletConnectSession(provider, pendingStartedAt
   }
   signer.createProviders()
   return Boolean(provider.session)
+}
+
+// Decisión al cargar la página: ¿se puede restaurar una sesión guardada?
+//  - 'resume': hay una marca de ESTA pestaña, vigente (≤ 5 min + margen). Es el
+//    regreso desde la billetera (Android puede recargar la pestaña).
+//  - 'clean': cualquier otro caso (visita nueva, otra pestaña, marca vencida).
+export function decideSessionRestore(pendingStartedAt, now = Date.now()) {
+  return isPendingPairingActive(pendingStartedAt, now) ? 'resume' : 'clean'
+}
+
+// Se ejecuta UNA vez al cargar el módulo de wagmi, ANTES de crear la
+// configuración (así wagmi nunca ve la conexión guardada). Limpieza local y
+// silenciosa: no envía nada a la billetera ni la abre.
+export function guardWalletSession({
+  session = safeSessionStorage(),
+  local = safeStorage(),
+  now = Date.now(),
+  deleteWalletConnectDb = deleteWalletConnectDatabase,
+} = {}) {
+  purgeLegacyPairingMarker(local)
+  const started = readWalletConnectPairingStarted(session)
+  if (decideSessionRestore(started, now) === 'resume') {
+    return { decision: 'resume', removed: [] }
+  }
+  if (started) clearWalletConnectPairingStarted(session)
+  const removed = [...clearWagmiStorage(local), ...clearWalletConnectLocalKeys(local)]
+  forgetWalletConnectWallet(local)
+  // IndexedDB de WalletConnect (sesiones y emparejamientos). Se pide el borrado
+  // antes de que nada abra la base: la petición queda primera en la cola.
+  try {
+    Promise.resolve(deleteWalletConnectDb()).catch(() => {})
+  } catch {
+    // ignorar
+  }
+  return { decision: 'clean', removed }
 }
 
 let running = null
@@ -193,9 +254,9 @@ export async function revokeInjectedPermissions(provider, timeoutMs = 2000) {
 }
 
 // Cierra la conexión en la página y borra la sesión guardada (WalletConnect y wagmi).
-export async function disconnectWallet(config, storage = safeStorage()) {
+export async function disconnectWallet(config, storage = safeStorage(), markerStorage = safeSessionStorage()) {
   blockWalletConnection()
-  clearWalletConnectPairingStarted(storage)
+  clearWalletConnectPairingStarted(markerStorage)
   forgetWalletConnectWallet(storage)
   const current = config?.state?.connections?.get?.(config.state.current)
   const usingWalletConnect = current?.connector?.id === 'walletConnect'

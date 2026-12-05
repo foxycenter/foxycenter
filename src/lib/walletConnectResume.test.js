@@ -108,7 +108,7 @@ test('disconnectWallet borra la marca y cierra la sesión WalletConnect', async 
     },
     connectors: [connector],
   }
-  await disconnectWallet(config, st)
+  await disconnectWallet(config, st, st)
   assert.equal(readWalletConnectPairingStarted(st), null)
   assert.equal(providerDisconnected, 1)
   assert.equal(provider.session, undefined)

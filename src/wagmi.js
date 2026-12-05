@@ -3,7 +3,13 @@ import { walletConnect } from 'wagmi/connectors'
 import { getEvmViemChains } from './lib/chains.js'
 import { getRequestProvider } from './lib/injected.js'
 import { installConnectionGate } from './lib/connectGate.js'
+import { guardWalletSession } from './lib/walletConnectResume.js'
 import { REOWN_PROJECT_ID, walletConnectMetadata, walletConnectOrigin } from './lib/walletconnect.js'
+
+// Visita nueva = sin billetera. Antes de crear la configuración de wagmi se
+// borra cualquier conexión/sesión guardada, salvo que esta misma pestaña haya
+// iniciado un emparejamiento hace menos de 5 minutos (regreso desde Trust).
+guardWalletSession()
 
 const chains = getEvmViemChains()
 
