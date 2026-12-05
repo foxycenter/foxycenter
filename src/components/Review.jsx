@@ -15,7 +15,7 @@ function Row({ label, value, strong, hint }) {
 
 // Pantalla de revisión confiable: muestra lo que recibe el destinatario, el total
 // que pagas, las comisiones y el vencimiento ANTES de llamar a placeOrder.
-export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, placing, error, tick }) {
+export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, onRetryWait, walletSilent, placing, error, tick }) {
   void tick
   const privacy = quote.privacy
   const remaining = privacy ? secondsUntil(quote.expiresAt) : null
@@ -105,6 +105,19 @@ export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, p
       <button type="button" className="btn btn-primary btn-block btn-lg" disabled={placing || expired} onClick={onConfirm}>
         {placing ? 'Esperando tu billetera…' : expired ? 'Cotización vencida' : 'Confirmar swap'}
       </button>
+      {placing && walletSilent && (
+        <div className="warning" role="status">
+          <strong>¿Cerraste la ventana de tu billetera?</strong>{' '}
+          {walletSilent.stage === 'order'
+            ? 'Si no ves ninguna ventana abierta, toca «Cancelar» y revisa tu billetera antes de volver a intentar.'
+            : 'Si no ves ninguna ventana abierta, toca «Reintentar». No se envió nada todavía.'}
+          {onRetryWait && walletSilent.stage !== 'order' && (
+            <button type="button" className="btn btn-primary btn-block" onClick={onRetryWait}>
+              Reintentar
+            </button>
+          )}
+        </div>
+      )}
       {placing && onCancelWait && (
         <button type="button" className="btn btn-secondary btn-block" onClick={onCancelWait}>
           Cancelar
