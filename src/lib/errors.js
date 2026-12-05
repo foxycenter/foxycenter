@@ -1,3 +1,4 @@
+import { insufficientBalanceMessage } from './balanceCheck.js'
 import {
   AmountOutOfRangeError,
   DepositRevertedError,
@@ -72,6 +73,7 @@ export function translateError(error) {
   if (!error) return ''
   if (error?.code === 'wallet_wait_cancelled') return WALLET_CANCEL_MESSAGE
   if (error?.code === 'wallet_wait_timeout') return WALLET_TIMEOUT_MESSAGE
+  if (error?.code === 'insufficient_balance') return insufficientBalanceMessage(error)
   if (isUserRejection(error)) return CANCELLED_MESSAGE
   if (error instanceof AmountOutOfRangeError) {
     const limit = error.limitAmount ? formatUsdcAmount(error.limitAmount) : null

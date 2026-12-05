@@ -45,7 +45,8 @@ import { walletLabel } from './lib/injected.js'
 import { isMobileBrowser } from './components/WalletSheet.jsx'
 import { wagmiConfig } from './wagmi.js'
 import { translateError } from './lib/errors.js'
-import { createWalletWait } from './lib/walletWait.js'
+import { checkSourceBalance } from './lib/balanceCheck.js'
+import { createWalletWait, shouldWatchSilence } from './lib/walletWait.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
 import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
 
@@ -97,6 +98,9 @@ export default function App() {
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
   const [placingStatus, setPlacingStatus] = useState('')
+  // Aviso «¿cerraste la ventana de la billetera?» (solo extensiones/inyectadas). stage: chain | approve | order.
+  const [walletSilent, setWalletSilent] = useState(null)
+  const waitStageRef = useRef('')
   // Cotización en vivo (estimado) mientras se llena el formulario.
   const [live, setLive] = useState({ status: 'idle', quote: null, error: '', key: '' })
   const [knownMinimum, setKnownMinimum] = useState(null)
@@ -366,6 +370,125 @@ export default function App() {
     walletWaitRef.current?.cancel()
   }
 
+  // «Reintentar» tras el aviso de ventana cerrada: corta la espera actual (lo que
+  // responda después se descarta) y repite la confirmación desde el principio.
+  // Los pasos ya hechos se saltan solos (red correcta, aprobación suficiente).
+  function handleRetryWait() {
+    walletWaitRef.current?.cancel()
+    setTimeout(() => handleConfirm(), 0)
+  }
+
+  async function handleConfirm() {
+    if (!quote) return
+    if (walletWaitRef.current && !walletWaitRef.current.aborted && placing) return
+    // ¿Billetera de extensión/inyectada? Solo ahí se usa la detección por foco: su
+    // ventana emergente quita y devuelve el foco a la página. WalletConnect (celular)
+    // puede tardar mucho en el viaje a la app y nunca se corta por esto.
+    const activeConnector = wagmiConfig.state.connections.get(wagmiConfig.state.current)?.connector
+    const watchSilence = shouldWatchSilence(activeConnector, isBtcSource)
+    // Un controlador de espera por intento: cancelar o agotar el tiempo corta
+    // todos los pasos de ESTE intento y ninguno sigue al siguiente.
+    const wait = createWalletWait({
+      silence: watchSilence
+        ? {
+            onSilent: () => { if (walletWaitRef.current === wait) setWalletSilent({ stage: waitStageRef.current }) },
+            onActive: () => { if (walletWaitRef.current === wait) setWalletSilent(null) },
+          }
+        : null,
+    })
+    walletWaitRef.current = wait
+    setError('')
+    setWalletSilent(null)
+    setPlacing(true)
+    try {
+      // Saldo ANTES de abrir la billetera: sin saldo no se pide cambio de red ni
+      // aprobación (ver lib/balanceCheck.js). Si no se puede leer, sigue el flujo.
+      if (!isBtcSource && quote.privacy && address) {
+        setPlacingStatus('Revisando tu saldo…')
+        await wait.run(() => checkSourceBalance({
+          quote,
+          account: address,
+          publicClient: getPublicClient(wagmiConfig, { chainId: sourceChain.id }),
+          describe: {
+            symbol: sourceToken?.symbol,
+            decimals: sourceToken?.decimals,
+            address: sourceToken?.isNative ? null : sourceToken?.address,
+            chainName: sourceChain.name,
+          },
+        }), { watch: false })
+      }
+      // Billetera en la red de origen y cliente fijado a ESA red (nunca Ethereum
+      // por un cliente viejo). Ver lib/walletChain.js.
+      let signer
+      if (!isBtcSource) {
+        waitStageRef.current = 'chain'
+        setPlacingStatus('Verificando la red de tu billetera…')
+        signer = await wait.run(() => ensureWalletOnChain(sourceChain.id, {
+          getWalletChainId: async () => {
+            const conn = wagmiConfig.state.connections.get(wagmiConfig.state.current)
+            return conn?.connector?.getChainId ? conn.connector.getChainId() : walletChainId
+          },
+          switchChain: ({ chainId }) => switchChainAction(wagmiConfig, { chainId }),
+          getClient: ({ chainId }) => getWalletClient(wagmiConfig, { chainId }),
+        }))
+      }
+      const client = createClient({
+        integratorId,
+        walletClient: isBtcSource ? undefined : walletClient,
+        btcAddress: isBtcSource ? btcSender.trim() : undefined,
+      })
+      const inputAddress = isBtcSource ? btcSender.trim() : address
+      const args = {
+        client,
+        privacy,
+        sourceChain,
+        sourceToken,
+        amount,
+        destination,
+        recipient: recipientAddress,
+        inputAddress,
+      }
+      // Si el estimado idéntico sigue en curso o es muy reciente, se comparte.
+      let q
+      try {
+        q = await liveQuoteCache.run(quoteCacheKey(args), () => requestQuote(args))
+      } catch (e) {
+        // El estimado compartido se canceló por un cambio de pantalla: pedir uno propio.
+        if (!(e instanceof QuoteAbortedError)) throw e
+        q = await requestQuote(args)
+      }
+      setQuote(q)
+      setStep('review')
+    } catch (err) {
+      const min = minimumFromError(err)
+      if (min) setKnownMinimum(min)
+      setError(translateError(err))
+    } finally {
+      setQuoting(false)
+    }
+  }
+
+  function summarize(q) {
+    let send = ''
+    let receive = ''
+    if (q.privacy) {
+      if (q.sourceInput) send = `${formatUnitsTrim(q.sourceInput.amount, q.sourceInput.decimals, 8)} ${q.sourceInput.asset} · ${sourceChain.name}`
+      else if (isBtcSource) send = `${amount} BTC · Bitcoin`
+      if (q.dest) receive = `${formatUnitsTrim(q.dest.expectedDestAmount, q.dest.assetDecimals, 8)} ${q.dest.assetSymbol} · ${destination.chainName}`
+      else receive = `${formatUsdcAmount(q.payoutAmount)} USDC · ${destination.chainName}`
+    } else {
+      send = `${q.inputFormatted} ${sourceToken.symbol} · ${sourceChain.name}`
+      receive = `${q.outputFormatted} ${destination.symbol} · ${destination.chainName}`
+    }
+    return { send, receive, recipient: recipientAddress }
+  }
+
+  // «Cancelar» durante la espera de la billetera: corta la espera y vuelve a la
+  // revisión. Lo que la billetera responda después se descarta (ver walletWait.js).
+  function handleCancelWait() {
+    walletWaitRef.current?.cancel()
+  }
+
   async function handleConfirm() {
     if (!quote) return
     if (walletWaitRef.current && !walletWaitRef.current.aborted && placing) return
@@ -397,6 +520,7 @@ export default function App() {
       })
       // Aprobación exacta (no ilimitada) antes de placeOrder; ver lib/allowance.js.
       if (!isBtcSource && quote.privacy && signer) {
+        waitStageRef.current = 'approve'
         await wait.run(({ touch }) => approveExactIfNeeded({
           quote,
           walletClient: signer,
@@ -408,6 +532,7 @@ export default function App() {
           },
         }))
       }
+      waitStageRef.current = 'order'
       setPlacingStatus('Confirma el envío en tu billetera…')
       const buildRecord = (placed) => {
         const record = {
@@ -453,6 +578,7 @@ export default function App() {
       if (walletWaitRef.current === wait) {
         setPlacing(false)
         setPlacingStatus('')
+        setWalletSilent(null)
       }
     }
   }
@@ -826,6 +952,8 @@ export default function App() {
               }}
               onConfirm={handleConfirm}
               onCancelWait={handleCancelWait}
+              onRetryWait={handleRetryWait}
+              walletSilent={walletSilent}
               placing={placing}
               error={error}
               tick={tick}
