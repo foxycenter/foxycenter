@@ -15,7 +15,7 @@ function Row({ label, value, strong, hint }) {
 
 // Pantalla de revisión confiable: muestra lo que recibe el destinatario, el total
 // que pagas, las comisiones y el vencimiento ANTES de llamar a placeOrder.
-export default function Review({ quote, meta, onBack, onConfirm, placing, error, tick }) {
+export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, placing, error, tick }) {
   void tick
   const privacy = quote.privacy
   const remaining = privacy ? secondsUntil(quote.expiresAt) : null
@@ -33,7 +33,7 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
 
       <div className="review-summary">
         <div className="review-leg">
-          <span className="leg-label">Recibe el destinatario {btcSource ? '(estimado)' : ''}</span>
+          <span className="leg-label">Recibe el destinatario {btcSource ? '(estimado)' : meta.destination.pricing ? '(esperado)' : ''}</span>
           <span className="leg-amount accent">{receiveText}</span>
           <span className="leg-chain">{meta.destination.chainName}</span>
         </div>
@@ -57,7 +57,13 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
               hint={btcSource ? 'No aplica a depósitos de Bitcoin' : undefined}
             />
             {destCost && <Row label="Costo de puente y red" value={destCost} />}
-            {minText && <Row label="Mínimo a recibir" value={minText} />}
+            {minText && (
+              <Row
+                label="Mínimo que recibe"
+                value={minText}
+                hint={meta.destination.pricing ? 'Es el menor monto que puedes recibir según la cotización; lo normal es recibir cerca del esperado.' : undefined}
+              />
+            )}
             <Row
               label="Vence"
               value={formatExpiry(quote.expiresAt)}
@@ -99,6 +105,11 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
       <button type="button" className="btn btn-primary btn-block btn-lg" disabled={placing || expired} onClick={onConfirm}>
         {placing ? 'Esperando tu billetera…' : expired ? 'Cotización vencida' : 'Confirmar swap'}
       </button>
+      {placing && onCancelWait && (
+        <button type="button" className="btn btn-secondary btn-block" onClick={onCancelWait}>
+          Cancelar
+        </button>
+      )}
       {expired && (
         <button type="button" className="btn btn-secondary btn-block" onClick={onBack}>
           Pedir una cotización nueva

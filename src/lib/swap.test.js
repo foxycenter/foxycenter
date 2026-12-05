@@ -1,5 +1,6 @@
-import { test } from 'node:test'
+import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { priceHints } from './swap.js'
 import { AmountOutOfRangeError, parseUsdc } from '@silentswap/sdk'
 import {
   ESTIMATE_PLACEHOLDER_BTC,
@@ -96,6 +97,8 @@ test('requestQuote con maxPasses 1 pide una sola cotización (estimado en vivo)'
 
 // ---- BTC como destino y consistencia estimado/revisión ----
 import { canReuseLiveQuote } from './swap.js'
+
+beforeEach(() => priceHints.clear())
 
 function btcClient(priceUsdcPerBtc, seen) {
   // Cotiza exact-output: devuelve los satoshis que equivalen al presupuesto en USDC.
