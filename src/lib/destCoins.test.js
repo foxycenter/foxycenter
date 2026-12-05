@@ -172,3 +172,33 @@ test('resumen: muestra esperado y mínimo que recibe en ETH', () => {
   assert.equal(s.receiveText, '0.0101 ETH')
   assert.equal(s.minText, '0.009797 ETH')
 })
+
+test('429 en el ajuste de ETH: no se devuelve la sonda de 50 USDC (muy lejos de lo escrito)', async () => {
+  let n = 0
+  const client = {
+    async quote(req) {
+      n += 1
+      if (n === 1) return { privacy: true, amount: req.outputs[0].amount, payoutAmount: req.outputs[0].amount.toString(), dest: { expectedDestAmount: (37n * 10n ** 15n).toString(), assetDecimals: 18, assetSymbol: 'ETH' } }
+      const e = new Error('rate limited'); e.status = 429; throw e
+    },
+  }
+  await assert.rejects(
+    requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.004', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME }),
+    (e) => e.status === 429,
+  )
+})
+
+test('429 pasajero en el ajuste: se reintenta y se obtiene la cotización ajustada', async () => {
+  let n = 0
+  const client = {
+    async quote(req) {
+      n += 1
+      const budget = req.outputs[0].amount
+      if (n === 2) { const e = new Error('rate limited'); e.status = 429; throw e }
+      const wei = (budget * 10n ** 18n) / (3000n * 10n ** 18n)
+      return { privacy: true, amount: budget, payoutAmount: budget.toString(), dest: { expectedDestAmount: wei.toString(), assetDecimals: 18, assetSymbol: 'ETH' } }
+    },
+  }
+  const q = await requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.01', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME })
+  assert.ok(BigInt(q.dest.expectedDestAmount) >= 10n ** 16n && BigInt(q.dest.expectedDestAmount) <= 102n * 10n ** 14n)
+})

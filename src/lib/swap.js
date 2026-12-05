@@ -113,6 +113,7 @@ export function buildQuoteRequest({
 const USDC_DECIMALS = 18
 const MAX_QUOTE_PASSES = 3
 const PASS_GAP_MS = 1200
+const RETRY_GAP_MS = 2500
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -152,6 +153,23 @@ function nextInputAmount(input, received, target) {
   next = next + (next * 15n) / 10000n
   if (next <= input) next = input + input / 500n + 1n
   return next
+}
+
+// Reintenta la misma cotización cuando la API responde 429/5xx (solo si se pide).
+async function quoteWithRetry(client, request, retries) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await client.quote(request)
+    } catch (err) {
+      if (attempt >= retries || !isRetryableQuoteError(err)) throw err
+      await sleep(RETRY_GAP_MS * (attempt + 1))
+    }
+  }
+}
+
+function isCoveredAndTight(quote, target, destDecimals) {
+  const received = expectedReceive(quote, destDecimals)
+  return received >= target && received <= target + target / 100n
 }
 
 function isRetryableQuoteError(err) {
@@ -207,9 +225,12 @@ export async function requestQuote({
       if (pass > 0) await sleep(PASS_GAP_MS)
       const used = budget
       try {
-        last = await client.quote(buildQuoteRequest({ ...base, outputAmount: budget }))
+        last = await quoteWithRetry(client, buildQuoteRequest({ ...base, outputAmount: budget }), needsTight && pass > 0 ? 2 : 0)
       } catch (err) {
-        if (last && isRetryableQuoteError(err)) return last
+        // Con 429/5xx en un ajuste, USDC conserva la cotización anterior. En los
+        // demás destinos la anterior puede ser la sonda de 50 USDC (muy lejos de
+        // lo escrito): solo se reutiliza si ya cubre el monto sin pasarse de 1 %.
+        if (last && isRetryableQuoteError(err) && (!needsTight || isCoveredAndTight(last, target, destDecimals))) return last
         if (toBtc && last && err?.code === 'amount_below_minimum' && err.limitAmount) {
           // Mínimo expresado en BTC (con el precio de la cotización anterior).
           const prevReceived = expectedReceive(last, destDecimals)
