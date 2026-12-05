@@ -155,14 +155,53 @@ function nextInputAmount(input, received, target) {
   return next
 }
 
-// Reintenta la misma cotización cuando la API responde 429/5xx (solo si se pide).
-async function quoteWithRetry(client, request, retries) {
+// Error interno para cotizaciones que ya no hacen falta (el usuario siguió escribiendo).
+export class QuoteAbortedError extends Error {
+  constructor() {
+    super('Cotización cancelada: ya hay una consulta más nueva.')
+    this.name = 'QuoteAbortedError'
+    this.code = 'quote_aborted'
+  }
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw new QuoteAbortedError()
+}
+
+function bodyOf(err) {
+  return err?.body && typeof err.body === 'object' ? err.body : {}
+}
+
+// Milisegundos que pide el servidor antes de reintentar. El SDK no expone
+// Retry-After; el limitador de la API lo escribe en el mensaje
+// («Rate limit exceeded, retry in 13 seconds»). null si no lo trae.
+export function retryAfterMs(err) {
+  const header = err?.retryAfter ?? err?.headers?.['retry-after']
+  const fromHeader = Number(header)
+  if (Number.isFinite(fromHeader) && fromHeader > 0) return Math.ceil(fromHeader * 1000)
+  const text = `${bodyOf(err).message ?? ''} ${err?.message ?? ''}`
+  const m = /retry (?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds|s|sec|seconds)?/i.exec(text)
+  if (!m) return null
+  const n = Number(m[1])
+  return /^ms|milli/i.test(m[2] ?? '') ? Math.ceil(n) : Math.ceil(n * 1000)
+}
+
+const MAX_RETRY_WAIT_MS = 20_000
+const QUOTE_RETRIES = 3
+
+// Reintenta en silencio la misma cotización cuando la API responde 429/502/503,
+// esperando lo que pide el servidor (con tope) o un retroceso creciente.
+// «too_many_address_orders» (límite de órdenes Bitcoin) no se reintenta.
+async function quoteWithRetry(client, request, { retries = QUOTE_RETRIES, signal, sleepFn = sleep } = {}) {
   for (let attempt = 0; ; attempt += 1) {
+    throwIfAborted(signal)
     try {
       return await client.quote(request)
     } catch (err) {
       if (attempt >= retries || !isRetryableQuoteError(err)) throw err
-      await sleep(RETRY_GAP_MS * (attempt + 1))
+      const wait = Math.min(MAX_RETRY_WAIT_MS, (retryAfterMs(err) ?? RETRY_GAP_MS * (attempt + 1)) + 250)
+      await sleepFn(wait)
+      throwIfAborted(signal)
     }
   }
 }
@@ -173,8 +212,55 @@ function isCoveredAndTight(quote, target, destDecimals) {
 }
 
 function isRetryableQuoteError(err) {
+  if (bodyOf(err).error === 'too_many_address_orders') return false
   const status = err?.status ?? err?.statusCode
   return status === 429 || status === 503 || status === 502
+}
+
+// Precio reciente por destino (USDC pagado → monto recibido): evita la sonda de
+// 50 USDC y deja la mayoría de los estimados en UNA sola llamada.
+const PRICE_HINT_TTL_MS = 90_000
+export const priceHints = new Map()
+
+function hintKey(destination) {
+  return `${destination.key ?? destination.symbol}:${destination.chainId}`
+}
+
+// Caché de cotizaciones idénticas (misma consulta en pocos segundos) y fusión de
+// consultas iguales que están en curso. Solo guarda éxitos.
+export function createQuoteCache({ ttlMs = 8000, now = () => Date.now(), max = 30 } = {}) {
+  const done = new Map()
+  const pending = new Map()
+  return {
+    async run(key, fn) {
+      const hit = done.get(key)
+      if (hit && now() - hit.at < ttlMs) return hit.value
+      if (pending.has(key)) return pending.get(key)
+      const promise = (async () => {
+        try {
+          const value = await fn()
+          done.set(key, { at: now(), value })
+          if (done.size > max) done.delete(done.keys().next().value)
+          return value
+        } finally {
+          pending.delete(key)
+        }
+      })()
+      pending.set(key, promise)
+      return promise
+    },
+    clear() {
+      done.clear()
+      pending.clear()
+    },
+  }
+}
+
+export function quoteCacheKey({ privacy, sourceChain, sourceToken, amount, destination, recipient, inputAddress }) {
+  return JSON.stringify([
+    Boolean(privacy), sourceChain?.id, sourceToken?.symbol, sourceToken?.address ?? null,
+    String(amount), destination?.key, destination?.chainId, recipient, inputAddress,
+  ])
 }
 
 // Cotiza para que el destinatario reciba al menos `amount` (unidad del activo de destino),
@@ -190,6 +276,10 @@ export async function requestQuote({
   recipient,
   inputAddress,
   maxPasses = MAX_QUOTE_PASSES,
+  signal,
+  sleepFn = sleep,
+  hints = priceHints,
+  now = () => Date.now(),
 }) {
   const passes = Math.max(1, Math.min(MAX_QUOTE_PASSES, Number(maxPasses) || 1))
   const base = {
@@ -204,13 +294,12 @@ export async function requestQuote({
   }
 
   if (privacy && sourceChain.kind === 'btc') {
-    return client.quote(buildQuoteRequest(base))
+    return quoteWithRetry(client, buildQuoteRequest(base), { signal, sleepFn })
   }
 
   const destDecimals = destination.decimals
   const target = parseUnits(String(amount), destDecimals)
   let last = null
-  let budgetBefore = 0n
 
   if (privacy) {
     // Destino con precio que se mueve (BTC, ETH, POL, BNB): el monto escrito está
@@ -221,28 +310,37 @@ export async function requestQuote({
     const toBtc = destination.kind === 'btc' || destination.pricing === 'floating'
     const needsTight = toBtc || destination.pricing === 'stable'
     let budget = toBtc ? parseUsdc('50') : scaleDecimals(target, destDecimals, USDC_DECIMALS)
+    // Referencia de precio: (presupuesto USDC → monto recibido). Viene del último
+    // estimado de este destino (hasta 90 s) o de la cotización anterior de esta consulta.
+    let ref = null
+    const hk = hintKey(destination)
+    const hint = needsTight ? hints.get(hk) : null
+    if (hint && now() - hint.at < PRICE_HINT_TTL_MS && hint.received > 0n && hint.budget > 0n) {
+      ref = { budget: hint.budget, received: hint.received }
+      budget = nextUsdcBudget(hint.budget, hint.received, target)
+    }
     for (let pass = 0; pass < passes; pass += 1) {
-      if (pass > 0) await sleep(PASS_GAP_MS)
+      if (pass > 0) await sleepFn(PASS_GAP_MS)
+      throwIfAborted(signal)
       const used = budget
       try {
-        last = await quoteWithRetry(client, buildQuoteRequest({ ...base, outputAmount: budget }), needsTight && pass > 0 ? 2 : 0)
+        last = await quoteWithRetry(client, buildQuoteRequest({ ...base, outputAmount: budget }), { signal, sleepFn })
       } catch (err) {
         // Con 429/5xx en un ajuste, USDC conserva la cotización anterior. En los
         // demás destinos la anterior puede ser la sonda de 50 USDC (muy lejos de
         // lo escrito): solo se reutiliza si ya cubre el monto sin pasarse de 1 %.
         if (last && isRetryableQuoteError(err) && (!needsTight || isCoveredAndTight(last, target, destDecimals))) return last
-        if (toBtc && last && err?.code === 'amount_below_minimum' && err.limitAmount) {
-          // Mínimo expresado en BTC (con el precio de la cotización anterior).
-          const prevReceived = expectedReceive(last, destDecimals)
-          const prevBudget = budgetBefore
-          if (prevReceived > 0n && prevBudget > 0n) {
-            err.minDest = { raw: (prevReceived * BigInt(err.limitAmount)) / prevBudget, decimals: destDecimals, symbol: destination.symbol }
-          }
+        if (needsTight && ref && err?.code === 'amount_below_minimum' && err.limitAmount) {
+          // Mínimo expresado en la moneda de destino (con el precio de la referencia).
+          err.minDest = { raw: (ref.received * BigInt(err.limitAmount)) / ref.budget, decimals: destDecimals, symbol: destination.symbol }
         }
         throw err
       }
-      budgetBefore = used
       const received = expectedReceive(last, destDecimals)
+      if (received > 0n && needsTight) {
+        ref = { budget: used, received }
+        hints.set(hk, { budget: used, received, at: now() })
+      }
       // USDC (flujo original): basta con cubrir el monto. Resto de destinos:
       // además no pasarse más de 1 %.
       const covered = received >= target
@@ -256,9 +354,10 @@ export async function requestQuote({
 
   let input = parseUnits(String(amount), sourceToken.decimals)
   for (let pass = 0; pass < passes; pass += 1) {
-    if (pass > 0) await sleep(PASS_GAP_MS)
+    if (pass > 0) await sleepFn(PASS_GAP_MS)
+    throwIfAborted(signal)
     try {
-      last = await client.quote(buildQuoteRequest({ ...base, sourceAmountExact: input }))
+      last = await quoteWithRetry(client, buildQuoteRequest({ ...base, sourceAmountExact: input }), { signal, sleepFn })
     } catch (err) {
       if (last && isRetryableQuoteError(err)) return last
       throw err

@@ -1,10 +1,13 @@
-import { test } from 'node:test'
+import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { priceHints } from './swap.js'
 import { parseUsdc } from '@silentswap/sdk'
 import { getAssetOnChain } from '@silentswap/assets'
 import { DESTINATIONS, DEST_CURRENCY_ITEMS, EXTRA_EVM_DEST_SPECS, buildEvmDestination, findDestination } from './chains.js'
 import { buildQuoteRequest, liveQuotePlan, requestQuote } from './swap.js'
 import { summarizeQuote } from './quoteSummary.js'
+
+beforeEach(() => priceHints.clear())
 
 const ME = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
 const evmSrc = { id: 56, kind: 'evm' }
@@ -183,7 +186,7 @@ test('429 en el ajuste de ETH: no se devuelve la sonda de 50 USDC (muy lejos de 
     },
   }
   await assert.rejects(
-    requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.004', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME }),
+    requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.004', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME, sleepFn: async () => {} }),
     (e) => e.status === 429,
   )
 })
@@ -199,7 +202,7 @@ test('429 pasajero en el ajuste: se reintenta y se obtiene la cotización ajusta
       return { privacy: true, amount: budget, payoutAmount: budget.toString(), dest: { expectedDestAmount: wei.toString(), assetDecimals: 18, assetSymbol: 'ETH' } }
     },
   }
-  const q = await requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.01', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME })
+  const q = await requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.01', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME, sleepFn: async () => {} })
   assert.ok(BigInt(q.dest.expectedDestAmount) >= 10n ** 16n && BigInt(q.dest.expectedDestAmount) <= 102n * 10n ** 14n)
 })
 

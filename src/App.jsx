@@ -32,6 +32,9 @@ import {
   isValidEvmAddress,
   liveQuotePlan,
   minimumFromError,
+  QuoteAbortedError,
+  createQuoteCache,
+  quoteCacheKey,
   requestQuote,
 } from './lib/swap.js'
 import { approveExactIfNeeded } from './lib/allowance.js'
@@ -42,6 +45,7 @@ import { walletLabel } from './lib/injected.js'
 import { isMobileBrowser } from './components/WalletSheet.jsx'
 import { wagmiConfig } from './wagmi.js'
 import { translateError } from './lib/errors.js'
+import { createWalletWait } from './lib/walletWait.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
 import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
 
@@ -53,6 +57,11 @@ function TokenWithBadge({ tokenIcon, chainIcon }) {
     </span>
   )
 }
+
+// Cotizaciones idénticas en pocos segundos (misma consulta) y consultas iguales en
+// curso se comparten: menos llamadas a SilentSwap y menos 429.
+const liveQuoteCache = createQuoteCache({ ttlMs: 8000 })
+const LIVE_QUOTE_DEBOUNCE_MS = 1200
 
 export default function App() {
   const { address, isConnected: wagmiConnected, chainId: walletChainId, connector: activeConnector } = useAccount()
@@ -96,6 +105,8 @@ export default function App() {
   const [orderState, setOrderState] = useState(null)
   const [trackingError, setTrackingError] = useState('')
   const stopTracking = useRef(null)
+  const walletWaitRef = useRef(null)
+  const liveAbort = useRef(null)
 
   const sourceChain = findSourceChain(sourceChainId) ?? SOURCE_CHAINS[0]
   const sourceTokens = useMemo(() => sourceTokensForChain(sourceChain), [sourceChain])
@@ -210,6 +221,10 @@ export default function App() {
 
   useEffect(() => {
     const seq = ++liveSeq.current
+    // Una consulta nueva cancela la anterior: deja de pedir ajustes a la API.
+    if (liveAbort.current) liveAbort.current.abort()
+    const abort = new AbortController()
+    liveAbort.current = abort
     if (step !== 'form' || !configLoaded || !liveKey) {
       setLive({ status: 'idle', quote: null, error: '', key: '' })
       return undefined
@@ -221,7 +236,7 @@ export default function App() {
           integratorId,
           btcAddress: isBtcSource ? livePlan.inputAddress : undefined,
         })
-        const q = await requestQuote({
+        const args = {
           client,
           privacy,
           sourceChain,
@@ -230,17 +245,21 @@ export default function App() {
           destination,
           recipient: livePlan.recipient,
           inputAddress: livePlan.inputAddress,
-        })
+        }
+        const q = await liveQuoteCache.run(quoteCacheKey(args), () => requestQuote({ ...args, signal: abort.signal }))
         if (seq !== liveSeq.current) return
         setLive({ status: 'ready', quote: q, error: '', key: liveKey })
       } catch (err) {
-        if (seq !== liveSeq.current) return
+        if (err instanceof QuoteAbortedError || seq !== liveSeq.current) return
         const min = minimumFromError(err)
         if (min) setKnownMinimum(min)
         setLive({ status: 'error', quote: null, error: translateError(err), key: liveKey })
       }
-    }, 800)
-    return () => clearTimeout(timer)
+    }, LIVE_QUOTE_DEBOUNCE_MS)
+    return () => {
+      clearTimeout(timer)
+      abort.abort()
+    }
   }, [liveKey, step, configLoaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const liveSummary = live.status === 'ready' && live.quote
@@ -296,7 +315,7 @@ export default function App() {
         btcAddress: isBtcSource ? btcSender.trim() : undefined,
       })
       const inputAddress = isBtcSource ? btcSender.trim() : address
-      const q = await requestQuote({
+      const args = {
         client,
         privacy,
         sourceChain,
@@ -305,7 +324,16 @@ export default function App() {
         destination,
         recipient: recipientAddress,
         inputAddress,
-      })
+      }
+      // Si el estimado idéntico sigue en curso o es muy reciente, se comparte.
+      let q
+      try {
+        q = await liveQuoteCache.run(quoteCacheKey(args), () => requestQuote(args))
+      } catch (e) {
+        // El estimado compartido se canceló por un cambio de pantalla: pedir uno propio.
+        if (!(e instanceof QuoteAbortedError)) throw e
+        q = await requestQuote(args)
+      }
       setQuote(q)
       setStep('review')
     } catch (err) {
@@ -332,8 +360,19 @@ export default function App() {
     return { send, receive, recipient: recipientAddress }
   }
 
+  // «Cancelar» durante la espera de la billetera: corta la espera y vuelve a la
+  // revisión. Lo que la billetera responda después se descarta (ver walletWait.js).
+  function handleCancelWait() {
+    walletWaitRef.current?.cancel()
+  }
+
   async function handleConfirm() {
     if (!quote) return
+    if (walletWaitRef.current && !walletWaitRef.current.aborted && placing) return
+    // Un controlador de espera por intento: cancelar o agotar el tiempo corta
+    // todos los pasos de ESTE intento y ninguno sigue al siguiente.
+    const wait = createWalletWait()
+    walletWaitRef.current = wait
     setError('')
     setPlacing(true)
     try {
@@ -342,14 +381,14 @@ export default function App() {
       let signer
       if (!isBtcSource) {
         setPlacingStatus('Verificando la red de tu billetera…')
-        signer = await ensureWalletOnChain(sourceChain.id, {
+        signer = await wait.run(() => ensureWalletOnChain(sourceChain.id, {
           getWalletChainId: async () => {
             const conn = wagmiConfig.state.connections.get(wagmiConfig.state.current)
             return conn?.connector?.getChainId ? conn.connector.getChainId() : walletChainId
           },
           switchChain: ({ chainId }) => switchChainAction(wagmiConfig, { chainId }),
           getClient: ({ chainId }) => getWalletClient(wagmiConfig, { chainId }),
-        })
+        }))
       }
       const client = createClient({
         integratorId,
@@ -358,39 +397,63 @@ export default function App() {
       })
       // Aprobación exacta (no ilimitada) antes de placeOrder; ver lib/allowance.js.
       if (!isBtcSource && quote.privacy && signer) {
-        await approveExactIfNeeded({
+        await wait.run(({ touch }) => approveExactIfNeeded({
           quote,
           walletClient: signer,
           publicClient: getPublicClient(wagmiConfig, { chainId: sourceChain.id }),
           resolveChain: (id) => findSourceChain(id)?.viemChain ?? null,
-          onStatus: (s) => setPlacingStatus(s === 'reset' ? 'Primero se pone en cero la aprobación anterior…' : `Aprueba exactamente el monto a pagar en tu billetera…`),
-        })
+          onStatus: (st) => {
+            touch()
+            setPlacingStatus(st === 'reset' ? 'Primero se pone en cero la aprobación anterior…' : `Aprueba exactamente el monto a pagar en tu billetera…`)
+          },
+        }))
       }
       setPlacingStatus('Confirma el envío en tu billetera…')
-      const placed = await client.placeOrder(quote)
-      const record = {
-        reference: placed.reference,
-        status: placed.status,
-        externalDeposit: placed.status === 'awaiting-external-deposit' ? placed.externalDeposit : null,
-        summary: summarize(quote),
-        createdAt: Date.now(),
-      }
-      // Si la cotización es de depósito externo pero placeOrder no lo devolvió, usar la cotización.
-      if (!record.externalDeposit && quote.privacy && isUtxoDeposit(quote.deposit)) {
-        record.externalDeposit = {
-          address: quote.deposit.payinAddress,
-          asset: quote.deposit.currency,
-          amount: quote.deposit.expectedAmount,
+      const buildRecord = (placed) => {
+        const record = {
+          reference: placed.reference,
+          status: placed.status,
+          externalDeposit: placed.status === 'awaiting-external-deposit' ? placed.externalDeposit : null,
+          summary: summarize(quote),
+          createdAt: Date.now(),
         }
+        // Si la cotización es de depósito externo pero placeOrder no lo devolvió, usar la cotización.
+        if (!record.externalDeposit && quote.privacy && isUtxoDeposit(quote.deposit)) {
+          record.externalDeposit = {
+            address: quote.deposit.payinAddress,
+            asset: quote.deposit.currency,
+            amount: quote.deposit.expectedAmount,
+          }
+        }
+        return record
       }
+      const placing$ = client.placeOrder(quote)
+      // Si la billetera responde tarde, después de cancelar, y la orden SÍ se creó
+      // (el usuario la firmó), no se pierde: se guarda y se muestra su seguimiento.
+      // Nunca se crea una orden desde aquí: solo se registra la que ya existe.
+      placing$.then(
+        (placed) => {
+          if (!wait.aborted) return
+          const record = buildRecord(placed)
+          saveOrder(record)
+          setOrder(record)
+          setStep('tracking')
+        },
+        () => {},
+      )
+      const placed = await wait.run(() => placing$)
+      const record = buildRecord(placed)
       saveOrder(record)
       setOrder(record)
       setStep('tracking')
     } catch (err) {
       setError(translateError(err))
     } finally {
-      setPlacing(false)
-      setPlacingStatus('')
+      // Solo el intento vigente apaga el estado de espera.
+      if (walletWaitRef.current === wait) {
+        setPlacing(false)
+        setPlacingStatus('')
+      }
     }
   }
 
@@ -762,6 +825,7 @@ export default function App() {
                 setError('')
               }}
               onConfirm={handleConfirm}
+              onCancelWait={handleCancelWait}
               placing={placing}
               error={error}
               tick={tick}

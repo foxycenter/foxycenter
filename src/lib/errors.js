@@ -37,22 +37,42 @@ const BRIDGE_CODES = {
   INVALID_OUTPUT_CURRENCY: 'Esta combinación de destino no está disponible en el modo elegido.',
 }
 
-function isUserRejection(error) {
-  const code = error?.code ?? error?.cause?.code
-  const name = error?.name ?? ''
-  const msg = String(error?.shortMessage ?? error?.message ?? '').toLowerCase()
-  return (
-    code === 4001 ||
-    name === 'UserRejectedRequestError' ||
-    msg.includes('user rejected') ||
-    msg.includes('user denied') ||
-    msg.includes('rejected the request')
-  )
+// Variantes con las que las billeteras informan «el usuario canceló»:
+// - código 4001 (EIP-1193), ACTION_REJECTED (ethers), 5000 (WalletConnect/EIP-1193 «user rejected»)
+// - UserRejectedRequestError (viem/wagmi)
+// - Trust y otras extensiones: a veces -32603 / -32000 con mensajes como
+//   «User rejected the request», «Rejected by user», «User denied transaction
+//   signature», «Request rejected», «cancelled», «declined».
+const REJECTION_CODES = new Set([4001, 5000, 'ACTION_REJECTED'])
+const REJECTION_TEXT = /user (rejected|denied|declined|cancell?ed|refused|closed|dismissed)|(rejected|denied|declined|cancell?ed|refused|dismissed) (by|from) (the )?(user|wallet)|request (was )?(rejected|denied|declined|cancell?ed)|transaction (was )?(rejected|denied|declined|cancell?ed)|rejected the request|signature (was )?(rejected|denied)|denied (message|transaction|typed data)|action[_ ]rejected|user rejection|\bcancell?ed\b|\bdeclined\b|\brejected\b/i
+
+export function isUserRejection(error) {
+  const seen = new Set()
+  const visit = (e, depth) => {
+    if (!e || depth > 5) return false
+    if (typeof e === 'string') return REJECTION_TEXT.test(e)
+    if (typeof e !== 'object' || seen.has(e)) return false
+    seen.add(e)
+    if (REJECTION_CODES.has(e.code) || REJECTION_CODES.has(e.error?.code)) return true
+    if (e.name === 'UserRejectedRequestError') return true
+    const texts = [e.shortMessage, e.message, e.reason, e.details]
+    if (texts.some((t) => typeof t === 'string' && REJECTION_TEXT.test(t))) return true
+    return [e.cause, e.error, e.data, e.originalError, e.info].some((n) => visit(n, depth + 1))
+  }
+  return visit(error, 0)
 }
+
+export const CANCELLED_MESSAGE = 'Cancelaste la operación en tu billetera. No se envió nada.'
+export const WALLET_CANCEL_MESSAGE =
+  'Cancelaste la espera. Desde FoxySwap no se envió nada. Si tu billetera todavía muestra una solicitud, recházala o ciérrala antes de volver a intentar.'
+export const WALLET_TIMEOUT_MESSAGE =
+  'Tu billetera no respondió en 3 minutos. No se envió nada. Revisa si la solicitud sigue abierta en la billetera, ciérrala y vuelve a intentar.'
 
 export function translateError(error) {
   if (!error) return ''
-  if (isUserRejection(error)) return 'Cancelaste la operación en tu billetera. No se envió nada.'
+  if (error?.code === 'wallet_wait_cancelled') return WALLET_CANCEL_MESSAGE
+  if (error?.code === 'wallet_wait_timeout') return WALLET_TIMEOUT_MESSAGE
+  if (isUserRejection(error)) return CANCELLED_MESSAGE
   if (error instanceof AmountOutOfRangeError) {
     const limit = error.limitAmount ? formatUsdcAmount(error.limitAmount) : null
     if (error.code === 'amount_below_minimum') {

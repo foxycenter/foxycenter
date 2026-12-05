@@ -15,7 +15,7 @@ function Row({ label, value, strong, hint }) {
 
 // Pantalla de revisión confiable: muestra lo que recibe el destinatario, el total
 // que pagas, las comisiones y el vencimiento ANTES de llamar a placeOrder.
-export default function Review({ quote, meta, onBack, onConfirm, placing, error, tick }) {
+export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, placing, error, tick }) {
   void tick
   const privacy = quote.privacy
   const remaining = privacy ? secondsUntil(quote.expiresAt) : null
@@ -105,6 +105,11 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
       <button type="button" className="btn btn-primary btn-block btn-lg" disabled={placing || expired} onClick={onConfirm}>
         {placing ? 'Esperando tu billetera…' : expired ? 'Cotización vencida' : 'Confirmar swap'}
       </button>
+      {placing && onCancelWait && (
+        <button type="button" className="btn btn-secondary btn-block" onClick={onCancelWait}>
+          Cancelar
+        </button>
+      )}
       {expired && (
         <button type="button" className="btn btn-secondary btn-block" onClick={onBack}>
           Pedir una cotización nueva
