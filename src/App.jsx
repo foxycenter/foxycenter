@@ -831,6 +831,18 @@ export default function App() {
               )}
             </section>
 
+            <a
+              className="powered-by"
+              href="https://silentswap.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Powered by SilentSwap (se abre en una pestaña nueva)"
+            >
+              <span className="powered-by-label">Powered by</span>
+              <img src="/brand/silentswap-mark.svg" alt="" width="18" height="18" />
+              <span className="powered-by-name">SilentSwap</span>
+            </a>
+
             <section className="card how" aria-labelledby="how-title">
               <h2 id="how-title">Cómo funciona</h2>
               <ol className="how-steps">
