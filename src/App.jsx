@@ -14,6 +14,7 @@ import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
 import {
   DEST_CURRENCY_ITEMS,
+  DEST_NETWORK_CHIPS,
   SOURCE_CHAINS,
   SOURCE_CURRENCY_ITEMS,
   findDestination,
@@ -802,6 +803,7 @@ export default function App() {
       <CurrencyPicker
         open={picker === 'dest'}
         items={DEST_CURRENCY_ITEMS}
+        networks={DEST_NETWORK_CHIPS}
         selectedKey={destination.key}
         onSelect={(item) => setDestKey(item.key)}
         onClose={() => setPicker(null)}

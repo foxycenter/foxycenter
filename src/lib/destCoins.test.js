@@ -211,8 +211,62 @@ test('ApeChain y Blast no aparecen como origen (igual que Degen)', async () => {
     assert.equal(SOURCE_CURRENCY_ITEMS.some((i) => Number(i.chainId) === id), false)
     assert.equal(NETWORK_CHIPS.some((c) => Number(c.id) === id), false)
   }
-  // El resto de orígenes (BNB, Ethereum, Bitcoin) sigue visible.
+  // BNB y Ethereum siguen visibles como origen.
   assert.ok(findSourceChain(56))
   assert.ok(findSourceChain(1))
-  assert.ok(SOURCE_CHAINS.some((c) => c.kind === 'btc'))
+})
+
+test('Bitcoin no aparece como origen; sí como destino', async () => {
+  const { SOURCE_CHAINS, SOURCE_CURRENCY_ITEMS, NETWORK_CHIPS, DEST_CURRENCY_ITEMS, DEST_NETWORK_CHIPS, findSourceChain, findDestination, BTC_PICKER_CHAIN_ID } = await import('./chains.js')
+  assert.equal(SOURCE_CHAINS.some((c) => c.kind === 'btc'), false)
+  assert.equal(SOURCE_CURRENCY_ITEMS.some((i) => i.symbol === 'BTC' || i.chainKind === 'btc'), false)
+  assert.equal(NETWORK_CHIPS.some((c) => c.label === 'Bitcoin' || c.id === BTC_PICKER_CHAIN_ID), false)
+  assert.equal(findSourceChain(BTC_PICKER_CHAIN_ID), null)
+  assert.equal(findDestination('btc').kind, 'btc')
+  assert.ok(DEST_CURRENCY_ITEMS.some((i) => i.key === 'btc'))
+  assert.ok(DEST_NETWORK_CHIPS.some((c) => c.label === 'Bitcoin'))
+})
+
+test('SQGROW en Ethereum: origen y destino con el contrato oficial y 9 decimales', async () => {
+  const { SQGROW_ETH, sourceTokensForChain, SOURCE_CURRENCY_ITEMS, DEST_CURRENCY_ITEMS, findDestination, findSourceChain } = await import('./chains.js')
+  const ADDR = '0xb72E76cCf005313868DB7b48070901a44629da98'
+  assert.equal(SQGROW_ETH.address, ADDR)
+  assert.equal(SQGROW_ETH.decimals, 9)
+  assert.equal(SQGROW_ETH.viaSourceToken, true)
+  const eth = findSourceChain(1)
+  const tokens = sourceTokensForChain(eth)
+  const src = tokens.find((t) => t.symbol === 'SQGROW')
+  assert.ok(src)
+  assert.equal(src.address, ADDR)
+  assert.equal(src.decimals, 9)
+  assert.equal(src.viaSourceToken, true)
+  assert.ok(SOURCE_CURRENCY_ITEMS.some((i) => i.key === '1:SQGROW' && i.address === ADDR))
+  // No se ofrece en BNB ni en Base (no hay contrato oficial ahí).
+  assert.equal(sourceTokensForChain(findSourceChain(56)).some((t) => t.symbol === 'SQGROW'), false)
+  assert.equal(SOURCE_CURRENCY_ITEMS.some((i) => i.symbol === 'SQGROW' && i.chainId !== 1), false)
+  const d = findDestination('sqgrow-1')
+  assert.equal(d.chainId, 1)
+  assert.equal(d.decimals, 9)
+  assert.equal(d.assetAddress, ADDR)
+  assert.equal(d.dest.assetId, ADDR)
+  assert.equal(d.dest.assetDecimals, 9)
+  assert.equal(d.dest.assetSymbol, 'SQGROW')
+  assert.equal(d.dest.chainId, 1)
+  assert.equal(d.pricing, 'floating')
+  assert.equal(d.privateOnly, true)
+  const row = DEST_CURRENCY_ITEMS.find((i) => i.key === 'sqgrow-1')
+  assert.equal(row.tokenIcon, './icons/tokens/sqgrow.png')
+  assert.equal(row.address, ADDR)
+})
+
+test('solicitud de cotización: SQGROW origen usa sourceToken; destino lleva dest en Ethereum', () => {
+  const d = findDestination('sqgrow-1')
+  const reqDest = buildQuoteRequest({ privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, receiveUsdc: '1', destination: d, recipient: ME, inputAddress: ME, outputAmount: parseUsdc('50') })
+  assert.equal(reqDest.outputs[0].chainId, 1)
+  assert.deepEqual(reqDest.outputs[0].dest, { kind: 'evm', chainId: 1, assetId: '0xb72E76cCf005313868DB7b48070901a44629da98', assetSymbol: 'SQGROW', assetDecimals: 9, slippageBps: 100 })
+  const sq = { symbol: 'SQGROW', decimals: 9, address: '0xb72E76cCf005313868DB7b48070901a44629da98', viaSourceToken: true }
+  const usdcDest = findDestination('usdc-8453')
+  const reqSrc = buildQuoteRequest({ privacy: true, sourceChain: { id: 1, kind: 'evm' }, sourceToken: sq, receiveUsdc: '20', destination: usdcDest, recipient: ME, inputAddress: ME, outputAmount: parseUsdc('20') })
+  assert.deepEqual(reqSrc.sourceToken, { address: sq.address, decimals: 9, symbol: 'SQGROW' })
+  assert.equal(reqSrc.sourceAsset, undefined)
 })
