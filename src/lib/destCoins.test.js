@@ -202,3 +202,17 @@ test('429 pasajero en el ajuste: se reintenta y se obtiene la cotización ajusta
   const q = await requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.01', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME })
   assert.ok(BigInt(q.dest.expectedDestAmount) >= 10n ** 16n && BigInt(q.dest.expectedDestAmount) <= 102n * 10n ** 14n)
 })
+
+test('ApeChain y Blast no aparecen como origen (igual que Degen)', async () => {
+  const { SOURCE_CHAINS, SOURCE_CURRENCY_ITEMS, NETWORK_CHIPS, findSourceChain } = await import('./chains.js')
+  for (const id of [33139, 81457, 666666666]) {
+    assert.equal(findSourceChain(id), null)
+    assert.equal(SOURCE_CHAINS.some((c) => Number(c.id) === id), false)
+    assert.equal(SOURCE_CURRENCY_ITEMS.some((i) => Number(i.chainId) === id), false)
+    assert.equal(NETWORK_CHIPS.some((c) => Number(c.id) === id), false)
+  }
+  // El resto de orígenes (BNB, Ethereum, Bitcoin) sigue visible.
+  assert.ok(findSourceChain(56))
+  assert.ok(findSourceChain(1))
+  assert.ok(SOURCE_CHAINS.some((c) => c.kind === 'btc'))
+})

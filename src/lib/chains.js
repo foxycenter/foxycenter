@@ -24,9 +24,12 @@ export const BTC_PICKER_CHAIN_ID = btcUtxo?.pickerChainId ?? -1
 // Identificador Relay de destino Bitcoin: getSimpleBridgeChainId(-1) en el SDK.
 export const BTC_DEST_CHAIN_ID = getSimpleBridgeChainId(BTC_PICKER_CHAIN_ID)
 
-// Degen (666666666) está en listSourceChains() del SDK, pero la API de
-// SilentSwap la rechaza con unsupported_source_chain: se oculta del selector.
-const HIDDEN_SOURCE_CHAIN_IDS = new Set([666666666])
+// Orígenes que el registro del SDK lista, pero SilentSwap rechaza al cotizar:
+// se ocultan del selector para que nadie elija una red que no va a funcionar.
+// - Degen (666666666): unsupported_source_chain
+// - ApeChain (33139): el puente responde CHAIN_DISABLED
+// - Blast (81457): el puente responde UNSUPPORTED_CHAIN («Origin chain 81457 not supported»)
+const HIDDEN_SOURCE_CHAIN_IDS = new Set([666666666, 33139, 81457])
 
 const evmSources = listSourceChains().filter(
   (c) => c.kind === 'evm' && !HIDDEN_SOURCE_CHAIN_IDS.has(Number(c.chainId)),
