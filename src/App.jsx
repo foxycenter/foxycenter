@@ -384,8 +384,8 @@ export default function App() {
     // ¿Billetera de extensión/inyectada? Solo ahí se usa la detección por foco: su
     // ventana emergente quita y devuelve el foco a la página. WalletConnect (celular)
     // puede tardar mucho en el viaje a la app y nunca se corta por esto.
-    const activeConnector = wagmiConfig.state.connections.get(wagmiConfig.state.current)?.connector
-    const watchSilence = shouldWatchSilence(activeConnector, isBtcSource)
+    const connectorNow = wagmiConfig.state.connections.get(wagmiConfig.state.current)?.connector
+    const watchSilence = shouldWatchSilence(connectorNow, isBtcSource)
     // Un controlador de espera por intento: cancelar o agotar el tiempo corta
     // todos los pasos de ESTE intento y ninguno sigue al siguiente.
     const wait = createWalletWait({
@@ -422,87 +422,6 @@ export default function App() {
       let signer
       if (!isBtcSource) {
         waitStageRef.current = 'chain'
-        setPlacingStatus('Verificando la red de tu billetera…')
-        signer = await wait.run(() => ensureWalletOnChain(sourceChain.id, {
-          getWalletChainId: async () => {
-            const conn = wagmiConfig.state.connections.get(wagmiConfig.state.current)
-            return conn?.connector?.getChainId ? conn.connector.getChainId() : walletChainId
-          },
-          switchChain: ({ chainId }) => switchChainAction(wagmiConfig, { chainId }),
-          getClient: ({ chainId }) => getWalletClient(wagmiConfig, { chainId }),
-        }))
-      }
-      const client = createClient({
-        integratorId,
-        walletClient: isBtcSource ? undefined : walletClient,
-        btcAddress: isBtcSource ? btcSender.trim() : undefined,
-      })
-      const inputAddress = isBtcSource ? btcSender.trim() : address
-      const args = {
-        client,
-        privacy,
-        sourceChain,
-        sourceToken,
-        amount,
-        destination,
-        recipient: recipientAddress,
-        inputAddress,
-      }
-      // Si el estimado idéntico sigue en curso o es muy reciente, se comparte.
-      let q
-      try {
-        q = await liveQuoteCache.run(quoteCacheKey(args), () => requestQuote(args))
-      } catch (e) {
-        // El estimado compartido se canceló por un cambio de pantalla: pedir uno propio.
-        if (!(e instanceof QuoteAbortedError)) throw e
-        q = await requestQuote(args)
-      }
-      setQuote(q)
-      setStep('review')
-    } catch (err) {
-      const min = minimumFromError(err)
-      if (min) setKnownMinimum(min)
-      setError(translateError(err))
-    } finally {
-      setQuoting(false)
-    }
-  }
-
-  function summarize(q) {
-    let send = ''
-    let receive = ''
-    if (q.privacy) {
-      if (q.sourceInput) send = `${formatUnitsTrim(q.sourceInput.amount, q.sourceInput.decimals, 8)} ${q.sourceInput.asset} · ${sourceChain.name}`
-      else if (isBtcSource) send = `${amount} BTC · Bitcoin`
-      if (q.dest) receive = `${formatUnitsTrim(q.dest.expectedDestAmount, q.dest.assetDecimals, 8)} ${q.dest.assetSymbol} · ${destination.chainName}`
-      else receive = `${formatUsdcAmount(q.payoutAmount)} USDC · ${destination.chainName}`
-    } else {
-      send = `${q.inputFormatted} ${sourceToken.symbol} · ${sourceChain.name}`
-      receive = `${q.outputFormatted} ${destination.symbol} · ${destination.chainName}`
-    }
-    return { send, receive, recipient: recipientAddress }
-  }
-
-  // «Cancelar» durante la espera de la billetera: corta la espera y vuelve a la
-  // revisión. Lo que la billetera responda después se descarta (ver walletWait.js).
-  function handleCancelWait() {
-    walletWaitRef.current?.cancel()
-  }
-
-  async function handleConfirm() {
-    if (!quote) return
-    if (walletWaitRef.current && !walletWaitRef.current.aborted && placing) return
-    // Un controlador de espera por intento: cancelar o agotar el tiempo corta
-    // todos los pasos de ESTE intento y ninguno sigue al siguiente.
-    const wait = createWalletWait()
-    walletWaitRef.current = wait
-    setError('')
-    setPlacing(true)
-    try {
-      // Billetera en la red de origen y cliente fijado a ESA red (nunca Ethereum
-      // por un cliente viejo). Ver lib/walletChain.js.
-      let signer
-      if (!isBtcSource) {
         setPlacingStatus('Verificando la red de tu billetera…')
         signer = await wait.run(() => ensureWalletOnChain(sourceChain.id, {
           getWalletChainId: async () => {
