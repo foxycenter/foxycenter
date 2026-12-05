@@ -41,8 +41,12 @@ export function buildQuoteRequest({
 }) {
   const output = { address: recipient, chainId: destination.chainId }
   if (destination.kind === 'btc') output.dest = destination.btcDest
+  else if (destination.dest) output.dest = { ...destination.dest }
 
   if (!privacy) {
+    if (destination.privateOnly) {
+      throw new Error('Este destino solo está disponible con PRIVATE activado.')
+    }
     const sbOutput = { address: recipient, chainId: destination.chainId }
     if (destination.kind === 'btc') {
       sbOutput.dest = destination.btcDest
@@ -191,9 +195,13 @@ export async function requestQuote({
   let budgetBefore = 0n
 
   if (privacy) {
-    const toBtc = destination.kind === 'btc'
-    // BTC: el monto escrito está en BTC. La primera cotización (50 USDC) solo
-    // sirve para conocer el precio; luego se ajusta el presupuesto al monto en BTC.
+    // Destino con precio que se mueve (BTC, ETH, POL, BNB): el monto escrito está
+    // en esa moneda. La primera cotización (50 USDC) solo sirve para conocer el
+    // precio; luego se ajusta el presupuesto en USDC al monto escrito.
+    // Stablecoins distintas de USDC (USDT…): se parte del monto escrito (≈ 1 USD)
+    // y se ajusta, pero sin sonda de precio.
+    const toBtc = destination.kind === 'btc' || destination.pricing === 'floating'
+    const needsTight = toBtc || destination.pricing === 'stable'
     let budget = toBtc ? parseUsdc('50') : scaleDecimals(target, destDecimals, USDC_DECIMALS)
     for (let pass = 0; pass < passes; pass += 1) {
       if (pass > 0) await sleep(PASS_GAP_MS)
@@ -214,9 +222,10 @@ export async function requestQuote({
       }
       budgetBefore = used
       const received = expectedReceive(last, destDecimals)
-      // EVM: basta con cubrir el monto. BTC: además no pasarse más de 1 %.
+      // USDC (flujo original): basta con cubrir el monto. Resto de destinos:
+      // además no pasarse más de 1 %.
       const covered = received >= target
-      const tight = !toBtc || received <= target + target / 100n
+      const tight = !needsTight || received <= target + target / 100n
       if (covered && tight) return last
       if (received <= 0n) return last
       budget = nextUsdcBudget(budget, received, target)
@@ -262,6 +271,7 @@ export function liveQuotePlan({
   privacy,
   sourceKind,
   destinationKind,
+  destinationPrivateOnly,
   connectedAddress,
   recipient,
   btcSender,
@@ -269,7 +279,7 @@ export function liveQuotePlan({
 }) {
   const value = Number(amount)
   if (!amount || !Number.isFinite(value) || value <= 0) return { skip: 'amount' }
-  if (!privacy && (destinationKind === 'btc' || sourceKind === 'btc')) return { skip: 'unsupported' }
+  if (!privacy && (destinationKind === 'btc' || destinationPrivateOnly || sourceKind === 'btc')) return { skip: 'unsupported' }
   let inputAddress
   if (sourceKind === 'btc') {
     const sender = String(btcSender ?? '').trim()

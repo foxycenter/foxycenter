@@ -116,6 +116,63 @@ function officialRecipientChains() {
   return [...head, ...rest]
 }
 
+// Destinos EVM adicionales (SilentSwap «arbitrary dest»): el destinatario recibe
+// un activo distinto de USDC en la cadena que elijas. Lista curada, probada con
+// cotizaciones reales de SilentSwap (sin mover dinero). Las direcciones y los
+// decimales salen SIEMPRE del registro @silentswap/assets, nunca a mano; si el
+// registro no trae el activo en esa cadena, esa fila no se crea.
+// - pricing 'stable': activo ≈ 1 USD (el presupuesto inicial es el monto escrito).
+// - pricing 'floating': el precio se mueve (se averigua con una primera cotización).
+// - suspiciousAbove: monto a partir del cual se avisa «va en la moneda, no en dólares».
+// Estos destinos solo existen con PRIVATE activado (Simple Bridge no los cotiza).
+export const EXTRA_EVM_DEST_SPECS = [
+  { symbol: 'ETH', pricing: 'floating', suspiciousAbove: 5, chains: [1, 8453, 42161, 10] },
+  { symbol: 'USDT', pricing: 'stable', chains: [1, 42161, 10, 137, 56] },
+  { symbol: 'POL', pricing: 'floating', suspiciousAbove: 10000, chains: [137] },
+  { symbol: 'BNB', pricing: 'floating', suspiciousAbove: 20, chains: [56] },
+  { symbol: 'USDC', pricing: 'stable', chains: [1, 42161] },
+]
+
+// Slippage del tramo de destino (100 = 1 %), el valor por defecto de la API.
+export const DEST_SLIPPAGE_BPS = 100
+
+export function buildEvmDestination(spec, chainId, { assets = { getAsset, getAssetOnChain }, chains = EVM_SOURCE_CHAINS } = {}) {
+  const chain = chains.find((c) => Number(c.id) === Number(chainId))
+  const meta = assets.getAsset(spec.symbol)
+  const dep = assets.getAssetOnChain(spec.symbol, chainId)
+  if (!chain || !meta || !dep?.address || !Number.isInteger(dep.decimals)) return null
+  const isNative = Boolean(meta.isNative) || dep.address === NATIVE_TOKEN_SENTINEL
+  return {
+    key: `${spec.symbol.toLowerCase()}-${chainId}`,
+    kind: 'evm',
+    chainId: Number(chainId),
+    chainName: chain.name,
+    symbol: meta.symbol,
+    name: meta.name ?? meta.symbol,
+    decimals: dep.decimals,
+    assetAddress: dep.address,
+    isNative,
+    pricing: spec.pricing,
+    privateOnly: true,
+    suspiciousAbove: spec.suspiciousAbove ?? null,
+    icon: chainIconUrl(chainId),
+    dest: {
+      kind: 'evm',
+      chainId: Number(chainId),
+      assetId: dep.address,
+      assetSymbol: meta.symbol,
+      assetDecimals: dep.decimals,
+      slippageBps: DEST_SLIPPAGE_BPS,
+    },
+  }
+}
+
+function extraEvmDestinations() {
+  return EXTRA_EVM_DEST_SPECS.flatMap((spec) =>
+    spec.chains.map((id) => buildEvmDestination(spec, id)).filter(Boolean),
+  )
+}
+
 export const DESTINATIONS = [
   ...officialRecipientChains().map((c) => {
     const usdc = getAssetOnChain('USDC', c.chainId)
@@ -148,6 +205,7 @@ export const DESTINATIONS = [
       assetDecimals: btcAsset?.decimals ?? 8,
     },
   },
+  ...extraEvmDestinations(),
 ]
 
 export function findDestination(key) {
@@ -203,7 +261,7 @@ export const SOURCE_CURRENCY_ITEMS = SOURCE_CHAINS.flatMap((chain) =>
 // Destinos disponibles en v1 con el mismo formato de fila.
 export const DEST_CURRENCY_ITEMS = DESTINATIONS.map((d) => {
   const chain = d.kind === 'btc' ? BTC_CHAIN : EVM_SOURCE_CHAINS.find((c) => c.id === d.chainId)
-  const address = d.kind === 'btc' ? ZERO_ADDRESS : d.usdcAddress
+  const address = d.kind === 'btc' ? ZERO_ADDRESS : (d.assetAddress ?? d.usdcAddress)
   return {
     key: d.key,
     chainId: d.kind === 'btc' ? BTC_PICKER_CHAIN_ID : d.chainId,
@@ -212,7 +270,7 @@ export const DEST_CURRENCY_ITEMS = DESTINATIONS.map((d) => {
     symbol: d.symbol,
     name: d.name,
     address,
-    isNative: d.kind === 'btc',
+    isNative: d.kind === 'btc' || Boolean(d.isNative),
     tokenIcon: localTokenIcon(d.symbol, chain),
     chainIcon: localChainIcon(chain),
     destination: d,

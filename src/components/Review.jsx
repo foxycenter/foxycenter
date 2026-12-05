@@ -33,7 +33,7 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
 
       <div className="review-summary">
         <div className="review-leg">
-          <span className="leg-label">Recibe el destinatario {btcSource ? '(estimado)' : ''}</span>
+          <span className="leg-label">Recibe el destinatario {btcSource ? '(estimado)' : meta.destination.pricing ? '(esperado)' : ''}</span>
           <span className="leg-amount accent">{receiveText}</span>
           <span className="leg-chain">{meta.destination.chainName}</span>
         </div>
@@ -57,7 +57,13 @@ export default function Review({ quote, meta, onBack, onConfirm, placing, error,
               hint={btcSource ? 'No aplica a depósitos de Bitcoin' : undefined}
             />
             {destCost && <Row label="Costo de puente y red" value={destCost} />}
-            {minText && <Row label="Mínimo a recibir" value={minText} />}
+            {minText && (
+              <Row
+                label="Mínimo que recibe"
+                value={minText}
+                hint={meta.destination.pricing ? 'Es el menor monto que puedes recibir según la cotización; lo normal es recibir cerca del esperado.' : undefined}
+              />
+            )}
             <Row
               label="Vence"
               value={formatExpiry(quote.expiresAt)}

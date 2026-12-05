@@ -167,7 +167,7 @@ export default function App() {
     connectedAddress: address,
   })
   // El mínimo de SilentSwap es por destinatario, en USDC, solo en modo privado.
-  const usdcReceiveMode = privacy && amountMode === 'receive' && destination.kind === 'evm'
+  const usdcReceiveMode = privacy && amountMode === 'receive' && destination.kind === 'evm' && !destination.pricing
   const belowMinimum = usdcReceiveMode && isBelowKnownMinimum(amount, knownMinimum)
   const minimumText = knownMinimum ? trimDecimal(formatUnitsTrim(knownMinimum.raw, knownMinimum.decimals, 6), 2) : ''
 
@@ -183,6 +183,7 @@ export default function App() {
     if (isBtcSource && !isLikelyBitcoinAddress(btcSender)) return 'Ingresa la dirección de tu billetera Bitcoin (la que enviará los fondos).'
     if (needsEvmWallet && !isConnected) return 'Conecta tu billetera para continuar.'
     if (!privacy && destination.kind === 'btc') return 'El destino Bitcoin solo está disponible con PRIVATE activado.'
+    if (!privacy && destination.privateOnly) return `Recibir ${destination.symbol} solo está disponible con PRIVATE activado.`
     if (!privacy && isBtcSource) return 'Bitcoin como origen solo está disponible con PRIVATE activado.'
     return ''
   }, [amount, belowMinimum, minimumText, sendToOther, recipientAddress, destination, isBtcSource, btcSender, needsEvmWallet, isConnected, privacy])
@@ -196,6 +197,7 @@ export default function App() {
     privacy,
     sourceKind: sourceChain.kind,
     destinationKind: destination.kind,
+    destinationPrivateOnly: destination.privateOnly,
     connectedAddress: isConnected ? address : null,
     recipient: recipientAddress,
     btcSender,
@@ -522,14 +524,24 @@ export default function App() {
                   id="amount"
                   className="amount-input"
                   inputMode="decimal"
-                  placeholder={amountMode === 'receive' && destination.kind === 'btc' ? '0.001' : '0.00'}
+                  placeholder={amountMode === 'receive' && destination.kind === 'btc' ? '0.001' : amountMode === 'receive' && destination.pricing === 'floating' ? '0.01' : '0.00'}
                   value={amount}
                   onChange={(e) => setAmount(normalizeAmountInput(e.target.value))}
                   autoComplete="off"
                 />
-                {amountMode === 'receive' && destination.kind === 'evm' && (
+                {amountMode === 'receive' && destination.kind === 'evm' && !destination.pricing && (
                   <p className="fine-print">
                     Escribes cuánto recibe el destinatario (al menos ese monto). Con la comisión de integración, SilentSwap no permite fijar el monto que pagas: abajo ves cuánto pagas en total.
+                  </p>
+                )}
+                {amountMode === 'receive' && destination.kind === 'evm' && destination.pricing && (
+                  <p className="fine-print">
+                    Escribe el monto <strong>en {destination.symbol}</strong> que quieres que reciba el destinatario. El precio se mueve: abajo ves cuánto pagas y el <strong>mínimo que recibe</strong>, que queda un poco por debajo del esperado.
+                  </p>
+                )}
+                {amountMode === 'receive' && destination.suspiciousAbove && Number(amount) >= destination.suspiciousAbove && (
+                  <p className="error-text">
+                    Escribiste {amount} {destination.symbol}. El monto va en {destination.symbol}, no en dólares: ¿quisiste escribir una cantidad menor?
                   </p>
                 )}
                 {amountMode === 'receive' && destination.kind === 'btc' && (
@@ -570,6 +582,12 @@ export default function App() {
                           <div className="review-row">
                             <span className="review-label">Recibe el destinatario</span>
                             <span className="review-value">≈ {liveSummary.receiveText}</span>
+                          </div>
+                        )}
+                        {liveSummary.privacy && liveSummary.minText && (
+                          <div className="review-row">
+                            <span className="review-label">Mínimo que recibe</span>
+                            <span className="review-value">{liveSummary.minText}</span>
                           </div>
                         )}
                         {liveSummary.privacy && liveSummary.fees && (

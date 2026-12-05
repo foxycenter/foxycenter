@@ -1,0 +1,174 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { parseUsdc } from '@silentswap/sdk'
+import { getAssetOnChain } from '@silentswap/assets'
+import { DESTINATIONS, DEST_CURRENCY_ITEMS, EXTRA_EVM_DEST_SPECS, buildEvmDestination, findDestination } from './chains.js'
+import { buildQuoteRequest, liveQuotePlan, requestQuote } from './swap.js'
+import { summarizeQuote } from './quoteSummary.js'
+
+const ME = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
+const evmSrc = { id: 56, kind: 'evm' }
+const usdcTok = { symbol: 'USDC', decimals: 18 }
+const ZERO = '0x0000000000000000000000000000000000000000'
+
+test('destinos originales intactos: USDC Base, USDC BNB y BTC siguen primero y sin dest explícito', () => {
+  assert.deepEqual(DESTINATIONS.slice(0, 3).map((d) => d.key), ['usdc-8453', 'usdc-56', 'btc'])
+  assert.equal(DESTINATIONS[0].dest, undefined)
+  assert.equal(DESTINATIONS[0].pricing, undefined)
+  assert.equal(DESTINATIONS[0].privateOnly, undefined)
+  assert.equal(findDestination('no-existe').key, 'usdc-8453')
+})
+
+test('lista curada: ETH, USDT, POL, BNB y USDC extra con direcciones del registro', () => {
+  const keys = DESTINATIONS.map((d) => d.key)
+  assert.equal(new Set(keys).size, keys.length, 'claves repetidas')
+  for (const k of ['eth-1', 'eth-8453', 'eth-42161', 'eth-10', 'usdt-1', 'usdt-42161', 'usdt-10', 'usdt-137', 'usdt-56', 'pol-137', 'bnb-56', 'usdc-1', 'usdc-42161']) {
+    assert.ok(keys.includes(k), `falta ${k}`)
+  }
+  for (const spec of EXTRA_EVM_DEST_SPECS) {
+    for (const id of spec.chains) {
+      const d = findDestination(`${spec.symbol.toLowerCase()}-${id}`)
+      const reg = getAssetOnChain(spec.symbol, id)
+      assert.equal(d.dest.assetId, reg.address)
+      assert.equal(d.dest.assetDecimals, reg.decimals)
+      assert.equal(d.decimals, reg.decimals)
+      assert.equal(d.dest.chainId, d.chainId)
+      assert.equal(d.dest.kind, 'evm')
+      assert.equal(d.dest.assetSymbol, spec.symbol)
+      assert.equal(d.privateOnly, true)
+    }
+  }
+})
+
+test('token nativo usa el centinela 0x000…0; USDT en BNB tiene 18 decimales y en Ethereum 6', () => {
+  const eth = findDestination('eth-8453')
+  assert.equal(eth.isNative, true)
+  assert.equal(eth.dest.assetId, ZERO)
+  assert.equal(eth.dest.assetDecimals, 18)
+  assert.equal(findDestination('pol-137').dest.assetId, ZERO)
+  assert.equal(findDestination('usdt-56').dest.assetDecimals, 18)
+  assert.equal(findDestination('usdt-1').dest.assetDecimals, 6)
+  assert.equal(findDestination('usdt-1').isNative, false)
+  assert.equal(findDestination('usdt-1').dest.assetId, '0xdAC17F958D2ee523a2206206994597C13D831ec7')
+})
+
+test('buildEvmDestination no inventa: sin registro devuelve null', () => {
+  const none = { getAsset: () => null, getAssetOnChain: () => null }
+  assert.equal(buildEvmDestination({ symbol: 'ETH', pricing: 'floating' }, 1, { assets: none }), null)
+  assert.equal(buildEvmDestination({ symbol: 'ETH', pricing: 'floating' }, 999999), null)
+})
+
+test('selector de destinos: cada fila tiene icono local, red y dirección', () => {
+  assert.equal(DEST_CURRENCY_ITEMS.length, DESTINATIONS.length)
+  for (const it of DEST_CURRENCY_ITEMS) {
+    assert.ok(it.tokenIcon && it.tokenIcon.startsWith('./icons/'), `${it.key} sin icono`)
+    assert.ok(it.networkName)
+  }
+  const eth = DEST_CURRENCY_ITEMS.find((i) => i.key === 'eth-10')
+  assert.equal(eth.tokenIcon, './icons/tokens/eth.png')
+  assert.equal(eth.chainIcon, './icons/chains/10.png')
+  assert.equal(eth.address, ZERO)
+})
+
+test('solicitud de cotización: ETH en Base lleva dest con la misma cadena y centinela nativo', () => {
+  const d = findDestination('eth-8453')
+  const req = buildQuoteRequest({ privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, receiveUsdc: '1', destination: d, recipient: ME, inputAddress: ME, outputAmount: parseUsdc('50') })
+  const out = req.outputs[0]
+  assert.equal(out.chainId, 8453)
+  assert.deepEqual(out.dest, { kind: 'evm', chainId: 8453, assetId: ZERO, assetSymbol: 'ETH', assetDecimals: 18, slippageBps: 100 })
+  assert.equal(out.address, ME)
+  assert.equal(req.outputs.length, 1)
+  // no se comparte el objeto del catálogo
+  out.dest.assetId = 'x'
+  assert.equal(d.dest.assetId, ZERO)
+})
+
+test('USDC Base original sigue sin dest explícito en privado', () => {
+  const d = findDestination('usdc-8453')
+  const req = buildQuoteRequest({ privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, receiveUsdc: '20', destination: d, recipient: ME, inputAddress: ME, outputAmount: parseUsdc('20') })
+  assert.deepEqual(req.outputs[0], { address: ME, chainId: 8453, amount: parseUsdc('20') })
+})
+
+test('sin PRIVATE, los destinos nuevos se rechazan antes de llamar a la API', () => {
+  const d = findDestination('usdt-42161')
+  assert.throws(() => buildQuoteRequest({ privacy: false, sourceChain: evmSrc, sourceToken: usdcTok, sourceAmount: '10', destination: d, recipient: ME }), /PRIVATE/)
+  assert.deepEqual(liveQuotePlan({ amount: '20', privacy: false, sourceKind: 'evm', destinationKind: 'evm', destinationPrivateOnly: true, connectedAddress: ME }), { skip: 'unsupported' })
+  // USDC original sin privacidad sigue permitido
+  const ok = liveQuotePlan({ amount: '20', privacy: false, sourceKind: 'evm', destinationKind: 'evm', connectedAddress: ME })
+  assert.equal(ok.recipient, ME)
+})
+
+test('destino EVM nuevo: el destinatario por defecto es la billetera conectada', () => {
+  const plan = liveQuotePlan({ amount: '0.01', privacy: true, sourceKind: 'evm', destinationKind: 'evm', destinationPrivateOnly: true, connectedAddress: ME, recipient: '' })
+  assert.deepEqual(plan, { inputAddress: ME, recipient: ME })
+})
+
+function floatingClient(priceUsdcPerEth, seen) {
+  return {
+    async quote(req) {
+      const budget = req.outputs[0].amount // USDC 18 dec
+      seen.push(req)
+      const wei = (budget * 995n / 1000n * 10n ** 18n) / (BigInt(priceUsdcPerEth) * 10n ** 18n) // 0,5 % de costo
+      return { privacy: true, amount: budget, payoutAmount: budget.toString(), dest: { expectedDestAmount: wei.toString(), minDestAmount: ((wei * 97n) / 100n).toString(), assetDecimals: 18, assetSymbol: 'ETH' } }
+    },
+  }
+}
+
+test('ETH destino: 0.01 ETH se cotiza por su equivalente en USDC (sonda de 50 y ajuste)', async () => {
+  const seen = []
+  const d = findDestination('eth-1')
+  const q = await requestQuote({ client: floatingClient(3000, seen), privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.01', destination: d, recipient: ME, inputAddress: ME })
+  assert.equal(seen[0].outputs[0].amount, parseUsdc('50'))
+  const final = seen[seen.length - 1].outputs[0].amount
+  assert.ok(final >= parseUsdc('30') && final < parseUsdc('31'), `final=${final}`)
+  const got = BigInt(q.dest.expectedDestAmount)
+  assert.ok(got >= 10n ** 16n && got <= 101n * 10n ** 14n, `wei=${got}`)
+  for (const r of seen) assert.equal(r.outputs[0].dest.assetId, ZERO)
+})
+
+test('USDT destino (6 y 18 decimales): parte del monto escrito y cubre lo pedido sin pasarse', async () => {
+  for (const key of ['usdt-42161', 'usdt-56']) {
+    const d = findDestination(key)
+    const seen = []
+    const client = {
+      async quote(req) {
+        const budget = req.outputs[0].amount
+        seen.push(budget)
+        const out = (budget * 990n) / 1000n // 1 % de costo
+        const got = out / 10n ** BigInt(18 - d.decimals)
+        return { privacy: true, amount: budget, payoutAmount: budget.toString(), dest: { expectedDestAmount: got.toString(), assetDecimals: d.decimals, assetSymbol: 'USDT' } }
+      },
+    }
+    const q = await requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '20', destination: d, recipient: ME, inputAddress: ME })
+    assert.equal(seen[0], parseUsdc('20'), 'sin sonda de precio')
+    const target = 20n * 10n ** BigInt(d.decimals)
+    const got = BigInt(q.dest.expectedDestAmount)
+    assert.ok(got >= target && got <= target + target / 100n, `${key} got=${got}`)
+  }
+})
+
+test('ETH bajo el mínimo: el error trae el mínimo en ETH', async () => {
+  const { AmountOutOfRangeError } = await import('@silentswap/sdk')
+  let n = 0
+  const client = {
+    async quote(req) {
+      n += 1
+      if (n === 1) return { privacy: true, amount: req.outputs[0].amount, payoutAmount: req.outputs[0].amount.toString(), dest: { expectedDestAmount: (10n ** 16n).toString(), assetDecimals: 18, assetSymbol: 'ETH' } }
+      throw new AmountOutOfRangeError('amount_below_minimum', { payoutAmount: '1', minPayoutAmount: parseUsdc('10').toString(), usdcDecimals: 18 })
+    },
+  }
+  await assert.rejects(
+    requestQuote({ client, privacy: true, sourceChain: evmSrc, sourceToken: usdcTok, amount: '0.0001', destination: findDestination('eth-8453'), recipient: ME, inputAddress: ME }),
+    (e) => e.minDest?.symbol === 'ETH' && e.minDest.raw === 2n * 10n ** 15n,
+  )
+})
+
+test('resumen: muestra esperado y mínimo que recibe en ETH', () => {
+  const quote = {
+    privacy: true, amount: parseUsdc('31').toString(), payoutAmount: parseUsdc('30').toString(), serviceFee: '0', integratorFee: '0',
+    dest: { expectedDestAmount: '10100000000000000', minDestAmount: '9797000000000000', assetDecimals: 18, assetSymbol: 'ETH' },
+  }
+  const s = summarizeQuote(quote, { sourceChain: evmSrc, sourceToken: usdcTok, destination: findDestination('eth-8453'), sourceAmount: '0.01' })
+  assert.equal(s.receiveText, '0.0101 ETH')
+  assert.equal(s.minText, '0.009797 ETH')
+})
