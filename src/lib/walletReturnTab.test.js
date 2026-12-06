@@ -50,15 +50,26 @@ test('pestaña NUEVA abierta por la billetera justo tras pedir la firma: restaur
   assert.equal(active.address, '', 'marca sin dirección: solo exige sesión vigente')
 })
 
-test('pestaña nueva con otra pestaña activa hace poco: no borra nada y NO restaura', () => {
+test('pestaña nueva con otra pestaña activa hace poco (<30 min): no borra nada y restaura en silencio la sesión ya aprobada', () => {
   const local = sharedLocal()
   markWalletConnectLastActive(NOW - 10 * 60_000, local)
   const tab2 = store()
   const r = guard(tab2, local)
-  assert.equal(r.decision, 'keep')
+  assert.equal(r.decision, 'resume')
   assert.equal(r.db, 0)
   assert.ok(local.getItem('wc@2:client:0.3//session'))
-  assert.equal(readWalletConnectSessionActive(tab2), null, 'no se marca para restaurar')
+  assert.equal(readWalletConnectSessionActive(tab2).address, '', 'marca sin dirección: solo exige sesión vigente')
+})
+
+test('tras «Desconectar» (borra las marcas compartidas) una pestaña nueva NO restaura nada', async () => {
+  const local = sharedLocal()
+  markWalletConnectLastActive(NOW - 60_000, local)
+  markWalletRequestSent(NOW - 60_000, local)
+  blockWalletConnection()
+  await disconnectWallet({ state: { connections: new Map() }, connectors: [] }, local, store(), 'user')
+  const r = guard(store(), local)
+  assert.equal(r.decision, 'clean')
+  assert.equal(local.getItem('wagmi.store'), null)
 })
 
 test('pestaña nueva y todo viejo: limpia como antes y borra las marcas compartidas', () => {
@@ -129,4 +140,45 @@ test('errores del canal WalletConnect: «No se pudo firmar, intenta de nuevo», 
   // El rechazo del usuario sigue siendo «Cancelaste».
   assert.equal(translateError(Object.assign(new Error('User rejected the request.'), { code: 4001 })), CANCELLED_MESSAGE)
   assert.equal(isWalletTransportError(new Error('insufficient funds')), false)
+})
+
+// ---- Caso de José 9:47: conectando en Trust, vuelve en una pestaña NUEVA -----
+import { walletConnectMetadata } from './walletconnect.js'
+import { WC_NO_REDIRECT_KEY, WC_NO_REDIRECT_TTL_MS, isWalletConnectRedirectEnabled } from './wcRedirectMode.js'
+
+test('conectar en Trust: el emparejamiento deja la marca compartida y la pestaña nueva restaura (no borra)', () => {
+  const local = sharedLocal()
+  // La pestaña original, al empezar el emparejamiento (WalletSheet), escribe la marca compartida.
+  markWalletRequestSent(NOW, local)
+  // Trust abre foxycenter.org en una pestaña nueva ~40 s después.
+  const nueva = store()
+  const r = guard(nueva, local, NOW + 40_000)
+  assert.equal(r.decision, 'resume')
+  assert.equal(r.db, 0)
+  assert.ok(local.getItem('wagmi.store'))
+  assert.ok(readWalletConnectSessionActive(nueva), 'la pestaña nueva intentará restaurar la sesión aprobada')
+})
+
+test('sin marca (visita normal de otro día): sigue arrancando limpia y desconectada', () => {
+  assert.equal(guard(store(), sharedLocal(), NOW + 3_600_000).decision, 'clean')
+})
+
+test('metadata de WalletConnect: por defecto sigue con redirect; en modo prueba se omite', () => {
+  const on = walletConnectMetadata('https://foxycenter.org')
+  assert.deepEqual(on.redirect, { native: 'https://foxycenter.org', universal: 'https://foxycenter.org' })
+  const off = walletConnectMetadata('https://foxycenter.org', { redirect: false })
+  assert.equal('redirect' in off, false)
+  assert.equal(off.url, 'https://foxycenter.org')
+})
+
+test('?wcredirect=0 apaga el redirect 2 h en el navegador; ?wcredirect=1 lo vuelve a activar; vence solo', () => {
+  const st = store()
+  assert.equal(isWalletConnectRedirectEnabled('', st, NOW), true, 'por defecto activo')
+  assert.equal(isWalletConnectRedirectEnabled('?wcredirect=0', st, NOW), false)
+  assert.equal(st.getItem(WC_NO_REDIRECT_KEY), String(NOW + WC_NO_REDIRECT_TTL_MS))
+  assert.equal(isWalletConnectRedirectEnabled('', st, NOW + 3_600_000), false, 'una pestaña nueva también')
+  assert.equal(isWalletConnectRedirectEnabled('', st, NOW + WC_NO_REDIRECT_TTL_MS + 1000), true)
+  assert.equal(st.getItem(WC_NO_REDIRECT_KEY), null)
+  isWalletConnectRedirectEnabled('?wcredirect=0', st, NOW)
+  assert.equal(isWalletConnectRedirectEnabled('?wcredirect=1', st, NOW), true)
 })

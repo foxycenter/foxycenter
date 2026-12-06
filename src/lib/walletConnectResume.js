@@ -202,9 +202,9 @@ export function isSessionFromActiveSession(session, active, now = Date.now()) {
   if (!session || !isActiveSessionFresh(active, now)) return false
   const expiryMs = Number(session.expiry) * 1000
   if (!Number.isFinite(expiryMs) || expiryMs <= now) return false
-  if (!active.address) return true
   const accounts = session.namespaces?.eip155?.accounts
   if (!Array.isArray(accounts)) return false
+  if (!active.address) return accounts.length > 0
   return accounts.some((a) => String(a).toLowerCase().endsWith(`:${active.address}`))
 }
 
@@ -318,13 +318,16 @@ export function guardWalletSession({
   }
   if (started) clearWalletConnectPairingStarted(session)
   if (active) clearWalletConnectSessionActive(session)
-  // Otra pestaña tuvo una sesión activa hace poco: no se borra nada (borrar
-  // rompería esa pestaña y bloquearía WalletConnect aquí). Esta pestaña igual
-  // arranca desconectada: no se restaura ni se conecta nada.
+  // Otra pestaña del mismo navegador tuvo una sesión WalletConnect ACTIVA hace
+  // menos de 30 min (la marca se borra al pulsar «Desconectar»). No se borra
+  // nada (borrar rompería esa pestaña y bloquearía WalletConnect aquí) y esta
+  // pestaña restaura en silencio esa sesión ya aprobada: sin modal, sin pedir
+  // una conexión nueva. Con la marca vencida (30 min sin uso) sí arranca limpia.
   const lastActive = readWalletConnectLastActive(local)
   if (stampFresh(lastActive, LAST_ACTIVE_TTL_MS, now)) {
-    logDiag('guard', { decision: 'keep', why: 'other-tab-recent', ageS: Math.round((now - lastActive) / 1000) })
-    return { decision: 'keep', removed: [] }
+    markWalletConnectSessionActive('', now, session)
+    logDiag('guard', { decision: 'resume', why: 'other-tab-recent', ageS: Math.round((now - lastActive) / 1000) })
+    return { decision: 'resume', removed: [] }
   }
   const removed = [...clearWagmiStorage(local), ...clearWalletConnectLocalKeys(local)]
   forgetWalletConnectWallet(local)

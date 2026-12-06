@@ -141,3 +141,60 @@ test('formulario v1 (monto de destino) se descarta y se borra', () => {
   assert.equal(loadFormState({ now: NOW, storage: st }), null)
   assert.equal(st.has(LEGACY_FORM_KEYS[0]), false)
 })
+
+// ---- Pestaña nueva abierta por Trust (localStorage compartido) ---------------
+import { HANDOFF_KEY, HANDOFF_TTL_MS, SHARED_PENDING_KEY, SHARED_PENDING_TTL_MS, clearHandoff, saveHandoff } from './inflight.js'
+
+const FORM2 = { ...FORM, amount: '0.013', amountUnit: 'token', sourceTokenSymbol: 'ETH', destKey: 'usdc-8453' }
+
+test('pestaña nueva: sin formulario propio, adopta la copia compartida (y la consume)', () => {
+  const local = store()
+  saveHandoff(FORM2, NOW, local)
+  const tabNueva = store() // sessionStorage vacío
+  const r = loadFormState({ now: NOW + 60_000, storage: tabNueva, local })
+  assert.equal(r.amount, '0.013')
+  assert.equal(r.sourceTokenSymbol, 'ETH')
+  assert.equal(local.has(HANDOFF_KEY), false, 'se consume al adoptarla')
+  assert.equal(loadFormState({ now: NOW + 61_000, storage: store(), local }), null)
+})
+
+test('la copia compartida caduca a los 10 min', () => {
+  const local = store()
+  saveHandoff(FORM2, NOW, local)
+  assert.equal(loadFormState({ now: NOW + HANDOFF_TTL_MS + 1, storage: store(), local }), null)
+  assert.equal(local.has(HANDOFF_KEY), false)
+})
+
+test('si la pestaña tiene su propio formulario, manda ese y no toca la copia compartida', () => {
+  const local = store()
+  const session = store()
+  saveFormState({ ...FORM, amount: '7' }, NOW, session)
+  saveHandoff(FORM2, NOW, local)
+  assert.equal(loadFormState({ now: NOW + 1000, storage: session, local }).amount, '7')
+  assert.equal(local.has(HANDOFF_KEY), true)
+})
+
+test('copia compartida: el destinatario solo se copia si eligió «otra dirección»', () => {
+  const local = store()
+  saveHandoff({ ...FORM2, recipient: '0xabc0000000000000000000000000000000000001', sendToOther: false }, NOW, local)
+  assert.equal(JSON.parse(local.getItem(HANDOFF_KEY)).recipient, '')
+  saveHandoff({ ...FORM2, recipient: '0xabc0000000000000000000000000000000000001', sendToOther: true }, NOW, local)
+  assert.equal(JSON.parse(local.getItem(HANDOFF_KEY)).recipient, '0xabc0000000000000000000000000000000000001')
+  clearHandoff(local)
+  assert.equal(local.has(HANDOFF_KEY), false)
+})
+
+test('orden en envío: la pestaña nueva la ve por la copia compartida (15 min) y se borra de las dos', () => {
+  const session = store()
+  const local = store()
+  savePendingOrder({ quote: QUOTE, summary: SUMMARY }, NOW, session, local)
+  assert.ok(local.has(SHARED_PENDING_KEY))
+  const nueva = loadPendingOrder({ now: NOW + 120_000, storage: store(), local })
+  assert.equal(nueva.reference.id, 'ticket-1')
+  assert.equal(nueva.pending, true)
+  assert.equal(loadPendingOrder({ now: NOW + SHARED_PENDING_TTL_MS + 1, storage: store(), local }), null)
+  savePendingOrder({ quote: QUOTE, summary: SUMMARY }, NOW, session, local)
+  clearPendingOrder(session, local)
+  assert.equal(local.has(SHARED_PENDING_KEY), false)
+  assert.equal(session.has(PENDING_ORDER_KEY), false)
+})

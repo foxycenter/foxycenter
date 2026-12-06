@@ -11,7 +11,7 @@ import {
 } from '../lib/browsers.js'
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
 import { supportsWalletConnectLink, walletConnectDeepLink } from '../lib/walletconnect.js'
-import { markWalletConnectPairingStarted, repairProviderAccounts, resumeWalletConnectSession } from '../lib/walletConnectResume.js'
+import { markWalletConnectPairingStarted, markWalletRequestSent, repairProviderAccounts, resumeWalletConnectSession } from '../lib/walletConnectResume.js'
 import { wagmiConfig } from '../wagmi.js'
 import { logDiag } from '../lib/connDiag.js'
 import { allowWalletConnection } from '../lib/connectGate.js'
@@ -319,6 +319,9 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     // Marca el inicio del emparejamiento: si Chrome recarga la pestaña mientras
     // el usuario aprueba en la billetera, al volver se recupera la sesión aprobada.
     markWalletConnectPairingStarted()
+    // Copia compartida entre pestañas (5 min): si Trust te devuelve en una pestaña
+    // nueva, esa pestaña restaura la sesión que apruebes (no borra nada).
+    markWalletRequestSent()
     allowWalletConnection()
     // Para que cada firma/aprobación abra esta misma billetera en el celular.
     rememberWalletConnectWallet(mobile ? wallet?.id ?? null : null)

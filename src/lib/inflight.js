@@ -18,9 +18,24 @@
 export const FORM_KEY = 'foxyswap.form.v2'
 export const LEGACY_FORM_KEYS = ['foxyswap.form.v1']
 export const PENDING_ORDER_KEY = 'foxyswap.pendingOrder.v1'
+// Copias en localStorage (compartido entre pestañas) con caducidad corta: Trust
+// puede devolver al usuario en una pestaña NUEVA de Chrome, que no ve el
+// sessionStorage de la original.
+export const HANDOFF_KEY = 'foxyswap.handoff.v1'
+export const SHARED_PENDING_KEY = 'foxyswap.handoff.pending.v1'
+export const HANDOFF_TTL_MS = 10 * 60 * 1000
+export const SHARED_PENDING_TTL_MS = 15 * 60 * 1000
 
 export const FORM_TTL_MS = 2 * 60 * 60 * 1000
 export const PENDING_ORDER_TTL_MS = 30 * 60 * 1000
+
+function localStore() {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null
+  } catch {
+    return null
+  }
+}
 
 function sessionStore() {
   try {
@@ -68,9 +83,8 @@ function fresh(savedAt, ttl, now) {
 
 // ---- Formulario -------------------------------------------------------------
 
-export function saveFormState(form, now = Date.now(), storage = sessionStore()) {
-  if (!form) return false
-  return writeJson(storage, FORM_KEY, {
+function formRecord(form, now) {
+  return {
     savedAt: now,
     privacy: form.privacy !== false,
     sourceChainId: Number(form.sourceChainId),
@@ -81,18 +95,30 @@ export function saveFormState(form, now = Date.now(), storage = sessionStore()) 
     recipient: String(form.recipient ?? ''),
     sendToOther: Boolean(form.sendToOther),
     btcSender: String(form.btcSender ?? ''),
-  })
+  }
 }
 
-// `isValidChain(id)` y `isValidDest(key)` evitan restaurar valores que ya no existen.
-export function loadFormState({ now = Date.now(), storage = sessionStore(), isValidChain, isValidDest } = {}) {
-  for (const legacy of LEGACY_FORM_KEYS) remove(storage, legacy)
-  const raw = readJson(storage, FORM_KEY)
-  if (!raw || typeof raw !== 'object') return null
-  if (!fresh(raw.savedAt, FORM_TTL_MS, now)) {
-    remove(storage, FORM_KEY)
-    return null
-  }
+export function saveFormState(form, now = Date.now(), storage = sessionStore()) {
+  if (!form) return false
+  return writeJson(storage, FORM_KEY, formRecord(form, now))
+}
+
+// Copia compartida (localStorage) del formulario, SOLO mientras el usuario está
+// en la app de la billetera. Dura 10 min, la consume la primera pestaña nueva
+// que la adopta y se borra al volver a la pestaña original. El destinatario
+// solo se copia si el usuario eligió «enviar a otra dirección».
+export function saveHandoff(form, now = Date.now(), local = localStore()) {
+  if (!form) return false
+  const rec = formRecord(form, now)
+  if (!rec.sendToOther) rec.recipient = ''
+  return writeJson(local, HANDOFF_KEY, rec)
+}
+
+export function clearHandoff(local = localStore()) {
+  remove(local, HANDOFF_KEY)
+}
+
+function parseForm(raw, { isValidChain, isValidDest }) {
   const out = {}
   if (typeof raw.privacy === 'boolean') out.privacy = raw.privacy
   const chainId = Number(raw.sourceChainId)
@@ -113,6 +139,26 @@ export function loadFormState({ now = Date.now(), storage = sessionStore(), isVa
   return out
 }
 
+// `isValidChain(id)` y `isValidDest(key)` evitan restaurar valores que ya no existen.
+// Orden: 1) formulario de ESTA pestaña (sessionStorage); 2) si no hay (pestaña
+// nueva abierta desde la billetera), la copia compartida de menos de 10 min, que
+// se consume al adoptarla.
+export function loadFormState({ now = Date.now(), storage = sessionStore(), local = localStore(), isValidChain, isValidDest } = {}) {
+  for (const legacy of LEGACY_FORM_KEYS) remove(storage, legacy)
+  const validators = { isValidChain, isValidDest }
+  const raw = readJson(storage, FORM_KEY)
+  if (raw && typeof raw === 'object') {
+    if (fresh(raw.savedAt, FORM_TTL_MS, now)) return parseForm(raw, validators)
+    remove(storage, FORM_KEY)
+  }
+  const shared = readJson(local, HANDOFF_KEY)
+  if (shared && typeof shared === 'object') {
+    remove(local, HANDOFF_KEY)
+    if (fresh(shared.savedAt, HANDOFF_TTL_MS, now)) return parseForm(shared, validators)
+  }
+  return null
+}
+
 export function clearFormState(storage = sessionStore()) {
   remove(storage, FORM_KEY)
   for (const legacy of LEGACY_FORM_KEYS) remove(storage, legacy)
@@ -122,10 +168,10 @@ export function clearFormState(storage = sessionStore()) {
 
 // `quote` es la cotización privada que se va a firmar; `summary` el resumen que
 // ya muestra el seguimiento. Devuelve false si la cotización no trae id.
-export function savePendingOrder({ quote, summary }, now = Date.now(), storage = sessionStore()) {
+export function savePendingOrder({ quote, summary }, now = Date.now(), storage = sessionStore(), local = localStore()) {
   const id = quote?.id
   if (!quote?.privacy || !id) return false
-  return writeJson(storage, PENDING_ORDER_KEY, {
+  const record = {
     reference: {
       id: String(id),
       privacy: true,
@@ -136,21 +182,29 @@ export function savePendingOrder({ quote, summary }, now = Date.now(), storage =
     summary: summary ?? null,
     createdAt: now,
     pending: true,
-  })
-}
-
-export function loadPendingOrder({ now = Date.now(), storage = sessionStore() } = {}) {
-  const raw = readJson(storage, PENDING_ORDER_KEY)
-  if (!raw || typeof raw !== 'object' || !raw.reference?.id) return null
-  if (!fresh(raw.createdAt, PENDING_ORDER_TTL_MS, now)) {
-    remove(storage, PENDING_ORDER_KEY)
-    return null
   }
-  return { ...raw, pending: true }
+  // Copia compartida de corta vida: la pestaña nueva que abra Trust la ve.
+  writeJson(local, SHARED_PENDING_KEY, record)
+  return writeJson(storage, PENDING_ORDER_KEY, record)
 }
 
-export function clearPendingOrder(storage = sessionStore()) {
+export function loadPendingOrder({ now = Date.now(), storage = sessionStore(), local = localStore() } = {}) {
+  const raw = readJson(storage, PENDING_ORDER_KEY)
+  if (raw && typeof raw === 'object' && raw.reference?.id) {
+    if (fresh(raw.createdAt, PENDING_ORDER_TTL_MS, now)) return { ...raw, pending: true }
+    remove(storage, PENDING_ORDER_KEY)
+  }
+  const shared = readJson(local, SHARED_PENDING_KEY)
+  if (shared && typeof shared === 'object' && shared.reference?.id) {
+    if (fresh(shared.createdAt, SHARED_PENDING_TTL_MS, now)) return { ...shared, pending: true }
+    remove(local, SHARED_PENDING_KEY)
+  }
+  return null
+}
+
+export function clearPendingOrder(storage = sessionStore(), local = localStore()) {
   remove(storage, PENDING_ORDER_KEY)
+  remove(local, SHARED_PENDING_KEY)
 }
 
 // Estados de la API en los que «aún no se ve el depósito»: la orden pendiente

@@ -89,17 +89,23 @@ export function walletConnectOrigin(location) {
   return WALLETCONNECT_ORIGIN_FALLBACK
 }
 
-export function walletConnectMetadata(origin = walletConnectOrigin()) {
+export function walletConnectMetadata(origin = walletConnectOrigin(), { redirect = true } = {}) {
   const base = String(origin || WALLETCONNECT_ORIGIN_FALLBACK).replace(/\/$/, '')
-  return {
+  const metadata = {
     name: 'FoxySwap',
     description: 'Swap privado entre cadenas',
     url: base,
     icons: [`${base}${WALLETCONNECT_ICON_PATH}`],
-    redirect: {
+  }
+  // Con redirect, Trust abre esta URL al terminar y Chrome crea una pestaña NUEVA
+  // (la original queda atrás). Sin redirect la billetera no abre nada (modo de
+  // prueba: ?wcredirect=0, ver lib/wcRedirectMode.js).
+  if (redirect) {
+    metadata.redirect = {
       // No hay esquema nativo de app: ambas apuntan a esta misma página.
       native: base,
       universal: base,
-    },
+    }
   }
+  return metadata
 }

@@ -132,8 +132,10 @@ test('la sesión guardada debe ser vigente y de la misma dirección', () => {
   assert.equal(isSessionFromActiveSession(sessionFor(ADDR, NOW / 1000 - 5), active, NOW), false, 'sesión vencida')
   assert.equal(isSessionFromActiveSession(sessionFor(ADDR), { at: NOW - ACTIVE_TTL_MS - 1, address: '' }, NOW), false, 'marca vencida')
   assert.equal(isSessionFromActiveSession({ topic: 't', expiry: NOW / 1000 + 100 }, active, NOW), false, 'sin cuentas')
-  // sin dirección conocida solo se exige vigencia
-  assert.equal(isSessionFromActiveSession({ topic: 't', expiry: NOW / 1000 + 100 }, { at: NOW, address: '' }, NOW), true)
+  // sin dirección conocida (pestaña nueva): se exige sesión vigente y con cuentas
+  assert.equal(isSessionFromActiveSession({ topic: 't', expiry: NOW / 1000 + 100 }, { at: NOW, address: '' }, NOW), false, 'sin cuentas')
+  assert.equal(isSessionFromActiveSession(sessionFor(ADDR), { at: NOW, address: '' }, NOW), true)
+  assert.equal(isSessionFromActiveSession(sessionFor(ADDR, NOW / 1000 - 5), { at: NOW, address: '' }, NOW), false, 'vencida')
 })
 
 test('isSessionAcceptable: cualquiera de las dos marcas basta, ninguna no', () => {

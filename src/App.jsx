@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useAccount, useSwitchChain, useWalletClient } from 'wagmi'
+import { useAccount, useWalletClient } from 'wagmi'
 import { getPublicClient, getWalletClient, switchChain as switchChainAction } from '@wagmi/core'
 import { isBtcPsbtDeposit, isUtxoDeposit } from '@silentswap/sdk'
 import CurrencyPicker from './components/CurrencyPicker.jsx'
@@ -46,17 +46,24 @@ import { translateError } from './lib/errors.js'
 import { checkSourceBalance } from './lib/balanceCheck.js'
 import { createWalletWait, shouldWatchSilence } from './lib/walletWait.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
-import { clearWalletRequestSent, markWalletRequestSent, resumeWalletConnectSession } from './lib/walletConnectResume.js'
+import {
+  isPendingPairingActive,
+  markWalletRequestSent,
+  readWalletConnectPairingStarted,
+  resumeWalletConnectSession,
+} from './lib/walletConnectResume.js'
 import { logRequestError } from './lib/connDiagWiring.js'
 import { isDiagEnabled, logDiag } from './lib/connDiag.js'
 import DiagPanel from './components/DiagPanel.jsx'
 import {
   clearPendingOrder,
+  clearHandoff,
   loadFormState,
   loadPendingOrder,
   pendingOrderConfirmed,
   savePendingOrder,
   saveFormState,
+  saveHandoff,
 } from './lib/inflight.js'
 import { formatBalanceAmount, formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
 import { canShowSourceBalance, formatSourceBalanceLabel, readDevPreviewSaldo } from './lib/sourceBalance.js'
@@ -114,7 +121,6 @@ export default function App() {
   const isConnected = isConnectedWithAddress(wagmiConnected, address)
   const walletReady = isConnected
   const { data: walletClient } = useWalletClient()
-  const { switchChainAsync } = useSwitchChain()
   const disconnect = useDisconnectWallet()
   // Desconectar pide un segundo toque (antes un toque accidental en la dirección
   // al volver de la billetera desconectaba al instante).
@@ -474,21 +480,49 @@ export default function App() {
     saveFormState({ privacy, sourceChainId, sourceTokenSymbol, destKey, amount, amountUnit: unit, recipient, sendToOther, btcSender })
   }, [step, privacy, sourceChainId, sourceTokenSymbol, destKey, amount, unit, recipient, sendToOther, btcSender, devPreview])
 
+  // Al irte a la app de la billetera (Trust) la pestaña pasa a segundo plano. Si
+  // Trust te devuelve abriendo una pestaña NUEVA de Chrome, esa pestaña no ve el
+  // sessionStorage de esta: por eso, SOLO mientras hay una billetera WalletConnect
+  // conectada o un emparejamiento en curso, se deja una copia de corta vida
+  // (10 min) del formulario y la marca «se pidió algo a la billetera» (5 min).
+  // Al volver a ESTA pestaña la copia se borra.
+  const formRef = useRef(null)
+  formRef.current = { privacy, sourceChainId, sourceTokenSymbol, destKey, amount, amountUnit: unit, recipient, sendToOther, btcSender }
+  useEffect(() => {
+    const walletInvolved = () => {
+      const st = wagmiConfig.state
+      const conn = st.current ? st.connections.get(st.current) : null
+      const wcConnected = st.status === 'connected' && conn?.connector?.id === 'walletConnect'
+      return wcConnected || isPendingPairingActive(readWalletConnectPairingStarted())
+    }
+    const leave = () => {
+      if (!walletInvolved()) return
+      markWalletRequestSent()
+      if (formRef.current?.amount) saveHandoff(formRef.current)
+      logDiag('handoff', { saved: Boolean(formRef.current?.amount) })
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') leave()
+      else clearHandoff()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', leave)
+    }
+  }, [])
+
   const onSelectSource = useCallback(
     async (id) => {
       const next = findSourceChain(id)
       if (!next) return
       setSourceChainId(next.id)
       setError('')
-      if (next.kind === 'evm' && isConnected && walletChainId !== next.id) {
-        try {
-          await switchChainAsync({ chainId: next.id })
-        } catch {
-          // el usuario puede rechazar el cambio de red; se pedirá al confirmar
-        }
-      }
+      // El cambio de red de la billetera se pide SOLO al confirmar (ensureWalletOnChain):
+      // cambiar de red aquí abriría la billetera sin que el usuario haya pedido pagar.
     },
-    [isConnected, walletChainId, switchChainAsync],
+    [],
   )
 
   async function handleQuote() {
@@ -706,7 +740,6 @@ export default function App() {
       logRequestError(waitStageRef.current || 'confirm', err)
       setError(translateError(err))
     } finally {
-      clearWalletRequestSent()
       // Solo el intento vigente apaga el estado de espera.
       if (walletWaitRef.current === wait) {
         setPlacing(false)

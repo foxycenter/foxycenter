@@ -1,8 +1,11 @@
-// Registro de diagnóstico de conexión (solo local, en esta pestaña).
+// Registro de diagnóstico de conexión (solo local en este navegador).
 //
-// Buffer circular de los últimos 50 eventos en sessionStorage. Se ve SOLO
-// abriendo la página con ?diag=1 (panel pequeño con «Copiar»). Para el resto
-// de los usuarios no se muestra nada ni se envía a ningún servidor.
+// Buffer circular de los últimos 50 eventos en localStorage, COMPARTIDO entre
+// pestañas (cada evento lleva el id de su pestaña: Trust puede devolver al
+// usuario en una pestaña nueva y el registro debe verse completo). Se guarda
+// siempre; solo se MUESTRA abriendo la página con ?diag=1 (panel pequeño con
+// «Copiar»), y esa activación dura 2 horas en este navegador. No se envía a
+// ningún servidor y los eventos de más de 6 horas se descartan.
 //
 // PRIVACIDAD — nunca se guarda:
 //  - direcciones completas (como máximo los 4 últimos caracteres),
@@ -10,16 +13,44 @@
 //  - el Integrator ID ni tokens de acceso de órdenes.
 // Todo texto pasa por sanitizeDiagText antes de guardarse.
 
-export const DIAG_KEY = 'foxyswap.diag.v1'
-export const DIAG_FLAG_KEY = 'foxyswap.diag.on'
+export const DIAG_KEY = 'foxyswap.diag.shared.v1'
+export const DIAG_FLAG_KEY = 'foxyswap.diag.until'
+export const DIAG_TAB_KEY = 'foxyswap.diag.tab'
 export const DIAG_MAX = 50
+export const DIAG_FLAG_TTL_MS = 2 * 60 * 60 * 1000
+export const DIAG_ENTRY_TTL_MS = 6 * 60 * 60 * 1000
 const MAX_TEXT = 140
 
-function sessionStore() {
+// Compartido entre pestañas.
+function sharedStore() {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null
+  } catch {
+    return null
+  }
+}
+
+function tabStore() {
   try {
     return typeof window !== 'undefined' ? window.sessionStorage : null
   } catch {
     return null
+  }
+}
+
+// Id corto de ESTA pestaña (sobrevive a recargas; una pestaña nueva tiene otro).
+let memoryTabId = null
+export function tabId(storage = tabStore()) {
+  try {
+    let id = storage?.getItem(DIAG_TAB_KEY)
+    if (!id) {
+      id = Math.random().toString(36).slice(2, 5)
+      storage?.setItem(DIAG_TAB_KEY, id)
+    }
+    return id
+  } catch {
+    if (!memoryTabId) memoryTabId = Math.random().toString(36).slice(2, 5)
+    return memoryTabId
   }
 }
 
@@ -53,11 +84,12 @@ function sanitizeValue(v) {
   return sanitizeDiagText(v, 80)
 }
 
-export function readDiag(storage = sessionStore()) {
+export function readDiag(storage = sharedStore(), now = Date.now()) {
   try {
     const raw = storage?.getItem(DIAG_KEY)
     const list = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? list : []
+    if (!Array.isArray(list)) return []
+    return list.filter((e) => e && Number.isFinite(e.t) && now - e.t <= DIAG_ENTRY_TTL_MS)
   } catch {
     return []
   }
@@ -71,14 +103,14 @@ export function onDiagChange(fn) {
 
 // type: texto corto ('visibility', 'wagmi', 'wc', 'request-error', 'disconnect', …)
 // data: objeto plano pequeño; cada valor se sanea.
-export function logDiag(type, data = {}, { storage = sessionStore(), now = Date.now() } = {}) {
+export function logDiag(type, data = {}, { storage = sharedStore(), now = Date.now(), tab = tabId() } = {}) {
   try {
-    const entry = { t: now, type: sanitizeDiagText(type, 32) }
+    const entry = { t: now, tab: sanitizeDiagText(tab, 6), type: sanitizeDiagText(type, 32) }
     for (const [k, v] of Object.entries(data || {})) {
       if (/topic|symkey|uri|token|integrator|key|address|account/i.test(k) && k !== 'addr4') continue
       entry[k] = sanitizeValue(v)
     }
-    const list = readDiag(storage)
+    const list = readDiag(storage, now)
     list.push(entry)
     while (list.length > DIAG_MAX) list.shift()
     storage?.setItem(DIAG_KEY, JSON.stringify(list))
@@ -91,7 +123,7 @@ export function logDiag(type, data = {}, { storage = sessionStore(), now = Date.
   }
 }
 
-export function clearDiag(storage = sessionStore()) {
+export function clearDiag(storage = sharedStore()) {
   try {
     storage?.removeItem(DIAG_KEY)
     listeners.forEach((fn) => {
@@ -102,21 +134,25 @@ export function clearDiag(storage = sessionStore()) {
   }
 }
 
-// ¿Mostrar el panel? ?diag=1 lo activa en esta pestaña (y queda activo en las
-// recargas de la misma pestaña); ?diag=0 lo apaga.
-export function isDiagEnabled(search = typeof window !== 'undefined' ? window.location.search : '', storage = sessionStore()) {
+// ¿Mostrar el panel? ?diag=1 lo activa 2 horas en este navegador (también para
+// una pestaña nueva); ?diag=0 lo apaga. Sin parámetro, sigue activo mientras no
+// venza.
+export function isDiagEnabled(search = typeof window !== 'undefined' ? window.location.search : '', storage = sharedStore(), now = Date.now()) {
   try {
     const params = new URLSearchParams(search || '')
     const v = params.get('diag')
     if (v === '1') {
-      storage?.setItem(DIAG_FLAG_KEY, '1')
+      storage?.setItem(DIAG_FLAG_KEY, String(now + DIAG_FLAG_TTL_MS))
       return true
     }
     if (v === '0') {
       storage?.removeItem(DIAG_FLAG_KEY)
       return false
     }
-    return storage?.getItem(DIAG_FLAG_KEY) === '1'
+    const until = Number(storage?.getItem(DIAG_FLAG_KEY))
+    if (Number.isFinite(until) && until > now && until - now <= DIAG_FLAG_TTL_MS + 60_000) return true
+    if (until) storage?.removeItem(DIAG_FLAG_KEY)
+    return false
   } catch {
     return false
   }
@@ -133,10 +169,10 @@ export function formatDiagTime(ms) {
 
 export function formatDiagEntry(e) {
   const rest = Object.entries(e)
-    .filter(([k]) => k !== 't' && k !== 'type')
+    .filter(([k]) => k !== 't' && k !== 'type' && k !== 'tab')
     .map(([k, v]) => `${k}=${v}`)
     .join(' ')
-  return `${formatDiagTime(e.t)} ${e.type}${rest ? ` ${rest}` : ''}`
+  return `${formatDiagTime(e.t)} [${e.tab ?? '?'}] ${e.type}${rest ? ` ${rest}` : ''}`
 }
 
 export function formatDiagLog(list = readDiag()) {

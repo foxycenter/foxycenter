@@ -18,7 +18,7 @@ function errInfo(e) {
 
 let installed = false
 
-export function installConnectionDiagnostics(config) {
+export function installConnectionDiagnostics(config, extra = {}) {
   if (installed || typeof window === 'undefined') return
   installed = true
 
@@ -28,6 +28,8 @@ export function installConnectionDiagnostics(config) {
     discarded: typeof document !== 'undefined' && 'wasDiscarded' in document ? Boolean(document.wasDiscarded) : 'n/a',
     hist: window.history?.length ?? 0,
     ref: document.referrer ? new URL(document.referrer).host : '',
+    path: window.location.pathname + (window.location.search ? '?…' : ''),
+    ...extra,
   })
 
   document.addEventListener('visibilitychange', () => logDiag('visibility', { state: document.visibilityState }))
@@ -40,8 +42,8 @@ export function installConnectionDiagnostics(config) {
   // Otra pestaña tocó la sesión compartida (solo el nombre de la clave).
   window.addEventListener('storage', (e) => {
     const k = String(e.key ?? '')
-    if (k === 'wagmi.store' || k.startsWith('foxyswap.wc.') || k.startsWith('wc@2:') || k === '') {
-      logDiag('other-tab', { key: k.startsWith('wc@2:') ? 'wc@2:*' : k || '(clear)', removed: e.newValue == null })
+    if (k === 'wagmi.store' || k.startsWith('foxyswap.wc.') || k.startsWith('foxyswap.handoff') || k.startsWith('wc@2:') || k === '') {
+      logDiag('other-tab', { item: k.startsWith('wc@2:') ? 'wc@2:*' : k || '(clear)', removed: e.newValue == null })
     }
   })
 

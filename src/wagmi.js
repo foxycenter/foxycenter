@@ -5,6 +5,7 @@ import { getRequestProvider } from './lib/injected.js'
 import { installConnectionGate } from './lib/connectGate.js'
 import { installConnectionDiagnostics } from './lib/connDiagWiring.js'
 import { guardWalletSession } from './lib/walletConnectResume.js'
+import { isWalletConnectRedirectEnabled } from './lib/wcRedirectMode.js'
 import { REOWN_PROJECT_ID, walletConnectMetadata, walletConnectOrigin } from './lib/walletconnect.js'
 
 // Visita nueva = sin billetera. Antes de crear la configuración de wagmi se
@@ -13,6 +14,7 @@ import { REOWN_PROJECT_ID, walletConnectMetadata, walletConnectOrigin } from './
 guardWalletSession()
 
 const chains = getEvmViemChains()
+const wcRedirect = isWalletConnectRedirectEnabled()
 
 export const WALLETCONNECT_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || REOWN_PROJECT_ID
 
@@ -47,7 +49,7 @@ if (WALLETCONNECT_PROJECT_ID) {
       isNewChainsStale: false,
       // url y redirect (native + universal) son el origen de ESTA página, no
       // siempre foxycenter.org: si no, Trust devuelve a producción.
-      metadata: walletConnectMetadata(origin),
+      metadata: walletConnectMetadata(origin, { redirect: wcRedirect }),
     }),
   )
 }
@@ -64,4 +66,4 @@ export const wagmiConfig = createConfig({
 installConnectionGate(wagmiConfig)
 
 // Registro de diagnóstico (solo lectura, solo local; se ve con ?diag=1).
-installConnectionDiagnostics(wagmiConfig)
+installConnectionDiagnostics(wagmiConfig, { redirect: wcRedirect ? 'on' : 'off' })
