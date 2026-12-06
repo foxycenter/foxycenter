@@ -13,6 +13,7 @@ import { appUrl } from './lib/wallets.js'
 import Review from './components/Review.jsx'
 import Tracking from './components/Tracking.jsx'
 import {
+  DESTINATIONS,
   DEST_CURRENCY_ITEMS,
   DEST_NETWORK_CHIPS,
   SOURCE_CHAINS,
@@ -48,6 +49,14 @@ import { translateError } from './lib/errors.js'
 import { checkSourceBalance } from './lib/balanceCheck.js'
 import { createWalletWait, shouldWatchSilence } from './lib/walletWait.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
+import {
+  clearPendingOrder,
+  loadFormState,
+  loadPendingOrder,
+  pendingOrderConfirmed,
+  savePendingOrder,
+  saveFormState,
+} from './lib/inflight.js'
 import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
 
 function TokenWithBadge({ tokenIcon, chainIcon }) {
@@ -78,15 +87,24 @@ export default function App() {
   const [integratorId, setIntegratorId] = useState(null)
   const [configLoaded, setConfigLoaded] = useState(false)
 
-  const [privacy, setPrivacy] = useState(true)
-  const [sourceChainId, setSourceChainId] = useState(56)
-  const [sourceTokenSymbol, setSourceTokenSymbol] = useState('USDC')
-  const [destKey, setDestKey] = useState('usdc-8453')
-  const [amount, setAmount] = useState('')
-  const [recipient, setRecipient] = useState('')
+  // Si la pestaña se recargó mientras se firmaba en la billetera (Android), el
+  // formulario se rellena con lo que había. Solo rellena: no conecta nada.
+  const savedForm = useRef(null)
+  if (savedForm.current === null) {
+    savedForm.current = loadFormState({
+      isValidChain: (id) => Boolean(findSourceChain(id)),
+      isValidDest: (key) => DESTINATIONS.some((d) => d.key === key),
+    }) ?? {}
+  }
+  const [privacy, setPrivacy] = useState(savedForm.current.privacy ?? true)
+  const [sourceChainId, setSourceChainId] = useState(savedForm.current.sourceChainId ?? 56)
+  const [sourceTokenSymbol, setSourceTokenSymbol] = useState(savedForm.current.sourceTokenSymbol ?? 'USDC')
+  const [destKey, setDestKey] = useState(savedForm.current.destKey ?? 'usdc-8453')
+  const [amount, setAmount] = useState(savedForm.current.amount ?? '')
+  const [recipient, setRecipient] = useState(savedForm.current.recipient ?? '')
   // EVM: por defecto recibe la billetera conectada; «Enviar a otra dirección» muestra el campo.
-  const [sendToOther, setSendToOther] = useState(false)
-  const [btcSender, setBtcSender] = useState('')
+  const [sendToOther, setSendToOther] = useState(savedForm.current.sendToOther ?? false)
+  const [btcSender, setBtcSender] = useState(savedForm.current.btcSender ?? '')
 
   const [picker, setPicker] = useState(null) // 'source' | 'token' | 'dest'
   const [walletOpen, setWalletOpen] = useState(() => Boolean(readWcRetry()))
@@ -105,7 +123,8 @@ export default function App() {
   const [live, setLive] = useState({ status: 'idle', quote: null, error: '', key: '' })
   const [knownMinimum, setKnownMinimum] = useState(null)
 
-  const [order, setOrder] = useState(() => loadOrder())
+  // Orden terminada (localStorage) o, si no hay, la que estaba en pleno envío al recargarse.
+  const [order, setOrder] = useState(() => loadOrder() ?? loadPendingOrder())
   const [orderState, setOrderState] = useState(null)
   const [trackingError, setTrackingError] = useState('')
   const stopTracking = useRef(null)
@@ -169,6 +188,16 @@ export default function App() {
       stopTracking.current = null
     }
   }, [step, order, integratorId])
+
+  // Orden retomada tras una recarga: en cuanto SilentSwap ve el depósito, deja
+  // de ser «pendiente» y se guarda como cualquier otra orden.
+  useEffect(() => {
+    if (!order?.pending || !pendingOrderConfirmed(orderState?.status)) return
+    const { pending, ...confirmed } = order
+    saveOrder({ ...confirmed, status: 'submitted' })
+    clearPendingOrder()
+    setOrder({ ...confirmed, status: 'submitted' })
+  }, [order, orderState])
 
   const amountMode = isBtcSource ? 'input' : 'receive'
   const amountLabel =
@@ -471,6 +500,10 @@ export default function App() {
         }
         return record
       }
+      // Anota la orden en esta pestaña ANTES de pedir la firma del depósito: si
+      // Chrome recarga la página mientras firmas en la billetera, al volver se
+      // muestra su seguimiento (ver lib/inflight.js).
+      savePendingOrder({ quote, summary: summarize(quote) })
       const placing$ = client.placeOrder(quote)
       // Si la billetera responde tarde, después de cancelar, y la orden SÍ se creó
       // (el usuario la firmó), no se pierde: se guarda y se muestra su seguimiento.
@@ -480,6 +513,7 @@ export default function App() {
           if (!wait.aborted) return
           const record = buildRecord(placed)
           saveOrder(record)
+          clearPendingOrder()
           setOrder(record)
           setStep('tracking')
         },
@@ -488,9 +522,11 @@ export default function App() {
       const placed = await wait.run(() => placing$)
       const record = buildRecord(placed)
       saveOrder(record)
+      clearPendingOrder()
       setOrder(record)
       setStep('tracking')
     } catch (err) {
+      clearPendingOrder()
       setError(translateError(err))
     } finally {
       // Solo el intento vigente apaga el estado de espera.
@@ -504,6 +540,7 @@ export default function App() {
 
   function resetAll() {
     clearOrder()
+    clearPendingOrder()
     setOrder(null)
     setOrderState(null)
     setQuote(null)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { STATUS_LABELS, STATUS_STEPS, TERMINAL_STATUSES, stepIndexFor } from '../lib/orders.js'
 import { shortAddress } from '../lib/format.js'
+import { NO_DEPOSIT_STATUSES } from '../lib/inflight.js'
 
 function DepositPanel({ deposit }) {
   const [qr, setQr] = useState('')
@@ -47,6 +48,9 @@ export default function Tracking({ order, state, error, onNewSwap }) {
   const stepIndex = stepIndexFor(status)
   const failed = status === 'FAILED' || status === 'ABORTED'
   const done = TERMINAL_STATUSES.has(status)
+  // Orden retomada tras recargar la página mientras se firmaba: si aún no se ve
+  // el depósito, puede que no se haya firmado y no se haya movido nada.
+  const resumedUnconfirmed = Boolean(order?.pending) && (!state?.status || NO_DEPOSIT_STATUSES.has(state.status)) && !done
 
   return (
     <section className="card tracking" aria-labelledby="tracking-title">
@@ -66,6 +70,18 @@ export default function Tracking({ order, state, error, onNewSwap }) {
       <p className={`status-pill ${failed ? 'is-failed' : done ? 'is-ok' : ''}`}>
         {STATUS_LABELS[status] ?? status}
       </p>
+
+      {resumedUnconfirmed && (
+        <div className="warning" role="status">
+          <p>
+            La página se recargó mientras firmabas. Estamos revisando si tu envío alcanzó a salir.
+            Si no llegaste a confirmar en tu billetera, no se movió nada de tus fondos.
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={onNewSwap}>
+            No firmé: empezar de nuevo
+          </button>
+        </div>
+      )}
 
       {order?.externalDeposit && !done && <DepositPanel deposit={order.externalDeposit} />}
 

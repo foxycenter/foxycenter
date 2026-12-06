@@ -69,6 +69,72 @@ export function clearWalletConnectPairingStarted(storage = safeSessionStorage())
   }
 }
 
+// ── Sesión ACTIVA de esta pestaña ───────────────────────────────────────────
+// Caso de José (Android + Chrome + Trust): ya conectado, toca «Cotizar/Confirmar»,
+// la página lo manda a Trust a firmar y Chrome recarga o descarta la pestaña
+// mientras tanto. Al volver no hay marca de emparejamiento (se borró al
+// conectar) y el arranque limpiaba la sesión: botón «Conectar billetera»,
+// formulario en blanco.
+//
+// Solución: mientras la billetera está conectada, ESTA pestaña deja una marca
+// de «sesión activa» (hora + dirección pública) en sessionStorage. Si la pestaña
+// se recarga con la marca vigente, se conserva la sesión que el usuario YA
+// aprobó y se restaura en silencio (sin abrir ningún modal ni pedir nada).
+// Sigue valiendo la regla: pestaña nueva / cerrada = sin marca = desconectado,
+// y «Desconectar» borra la marca.
+export const WC_ACTIVE_KEY = 'foxyswap.wc.activeSession'
+
+// Cuánto tiempo sin señales de vida sigue valiendo la marca. Cubre el viaje a la
+// app de la billetera (aprobar + firmar + volver), no una visita distinta.
+export const ACTIVE_TTL_MS = 30 * 60 * 1000
+
+export function markWalletConnectSessionActive(address, now = Date.now(), storage = safeSessionStorage()) {
+  try {
+    storage?.setItem(WC_ACTIVE_KEY, JSON.stringify({ at: now, address: address ? String(address).toLowerCase() : '' }))
+  } catch {
+    // almacenamiento no disponible
+  }
+}
+
+export function readWalletConnectSessionActive(storage = safeSessionStorage()) {
+  try {
+    const raw = storage?.getItem(WC_ACTIVE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    const at = Number(parsed?.at)
+    if (!Number.isFinite(at) || at <= 0) return null
+    return { at, address: typeof parsed?.address === 'string' ? parsed.address : '' }
+  } catch {
+    return null
+  }
+}
+
+export function clearWalletConnectSessionActive(storage = safeSessionStorage()) {
+  try {
+    storage?.removeItem(WC_ACTIVE_KEY)
+  } catch {
+    // ignorar
+  }
+}
+
+export function isActiveSessionFresh(active, now = Date.now()) {
+  if (!active || !active.at) return false
+  if (active.at > now + CLOCK_SKEW_MS) return false
+  return now - active.at <= ACTIVE_TTL_MS
+}
+
+// ¿La sesión WalletConnect guardada es la que esta pestaña tenía activa?
+// Debe estar vigente y, si conocemos la dirección, incluirla.
+export function isSessionFromActiveSession(session, active, now = Date.now()) {
+  if (!session || !isActiveSessionFresh(active, now)) return false
+  const expiryMs = Number(session.expiry) * 1000
+  if (!Number.isFinite(expiryMs) || expiryMs <= now) return false
+  if (!active.address) return true
+  const accounts = session.namespaces?.eip155?.accounts
+  if (!Array.isArray(accounts)) return false
+  return accounts.some((a) => String(a).toLowerCase().endsWith(`:${active.address}`))
+}
+
 // Marca vieja de versiones anteriores (localStorage, compartida entre visitas):
 // ya no se lee nunca; se borra para que no quede nada pegado.
 export function purgeLegacyPairingMarker(storage = safeStorage()) {
@@ -102,6 +168,12 @@ export function isSessionFromPendingPairing(session, pendingStartedAt, now = Dat
   return Number.isFinite(expiryMs) && expiryMs > now
 }
 
+// Una sesión guardada se acepta si viene de un emparejamiento reciente de esta
+// pestaña O de la sesión activa de esta pestaña.
+export function isSessionAcceptable(session, pendingStartedAt, active = null, now = Date.now()) {
+  return isSessionFromPendingPairing(session, pendingStartedAt, now) || isSessionFromActiveSession(session, active, now)
+}
+
 export function findWalletConnectConnector(config) {
   return config?.connectors?.find((c) => c.id === 'walletConnect') ?? null
 }
@@ -116,13 +188,13 @@ function storedSessions(provider) {
 
 // Entrega al proveedor una sesión guardada por el cliente si corresponde.
 // Devuelve true si el proveedor queda con sesión.
-export async function adoptStoredWalletConnectSession(provider, pendingStartedAt) {
+export async function adoptStoredWalletConnectSession(provider, pendingStartedAt, active = null) {
   if (!provider) return false
-  if (provider.session) return isSessionFromPendingPairing(provider.session, pendingStartedAt)
+  if (provider.session) return isSessionAcceptable(provider.session, pendingStartedAt, active)
   const sessions = storedSessions(provider)
   if (!sessions.length) return false
   const candidate = sessions[sessions.length - 1]
-  if (!isSessionFromPendingPairing(candidate, pendingStartedAt)) return false
+  if (!isSessionAcceptable(candidate, pendingStartedAt, active)) return false
   const signer = provider.signer
   if (!signer || typeof signer.createProviders !== 'function') return false
   signer.session = candidate
@@ -138,9 +210,12 @@ export async function adoptStoredWalletConnectSession(provider, pendingStartedAt
 // Decisión al cargar la página: ¿se puede restaurar una sesión guardada?
 //  - 'resume': hay una marca de ESTA pestaña, vigente (≤ 5 min + margen). Es el
 //    regreso desde la billetera (Android puede recargar la pestaña).
+//  - 'resume' también si ESTA pestaña tenía una sesión activa hace menos de
+//    30 min (recarga mientras se firma en la billetera).
 //  - 'clean': cualquier otro caso (visita nueva, otra pestaña, marca vencida).
-export function decideSessionRestore(pendingStartedAt, now = Date.now()) {
-  return isPendingPairingActive(pendingStartedAt, now) ? 'resume' : 'clean'
+export function decideSessionRestore(pendingStartedAt, now = Date.now(), active = null) {
+  if (isPendingPairingActive(pendingStartedAt, now)) return 'resume'
+  return isActiveSessionFresh(active, now) ? 'resume' : 'clean'
 }
 
 // Se ejecuta UNA vez al cargar el módulo de wagmi, ANTES de crear la
@@ -154,10 +229,12 @@ export function guardWalletSession({
 } = {}) {
   purgeLegacyPairingMarker(local)
   const started = readWalletConnectPairingStarted(session)
-  if (decideSessionRestore(started, now) === 'resume') {
+  const active = readWalletConnectSessionActive(session)
+  if (decideSessionRestore(started, now, active) === 'resume') {
     return { decision: 'resume', removed: [] }
   }
   if (started) clearWalletConnectPairingStarted(session)
+  if (active) clearWalletConnectSessionActive(session)
   const removed = [...clearWagmiStorage(local), ...clearWalletConnectLocalKeys(local)]
   forgetWalletConnectWallet(local)
   // IndexedDB de WalletConnect (sesiones y emparejamientos). Se pide el borrado
@@ -183,21 +260,24 @@ export function resumeWalletConnectSession(config) {
 async function doResume(config) {
   if (!config || config.state?.status === 'connected') return false
   const pendingStartedAt = readWalletConnectPairingStarted()
-  if (!isPendingPairingActive(pendingStartedAt)) {
-    if (pendingStartedAt) clearWalletConnectPairingStarted()
-    return false
-  }
+  const active = readWalletConnectSessionActive()
+  const pairingOk = isPendingPairingActive(pendingStartedAt)
+  const activeOk = isActiveSessionFresh(active)
+  if (!pairingOk && pendingStartedAt) clearWalletConnectPairingStarted()
+  if (!activeOk && active) clearWalletConnectSessionActive()
+  if (!pairingOk && !activeOk) return false
   const connector = findWalletConnectConnector(config)
   if (!connector) return false
-  // Es la única reconexión permitida sin clic: el usuario inició este
-  // emparejamiento hace menos de 5 minutos.
+  // Única reconexión permitida sin clic: restaura lo que el usuario YA aprobó
+  // en ESTA pestaña (emparejamiento de menos de 5 min o sesión activa de menos
+  // de 30 min). Nunca abre un modal ni pide una conexión nueva.
   allowWalletConnection()
   const provider = await connector.getProvider?.().catch(() => null)
   if (!provider) return false
   if (provider.session) {
-    if (!isSessionFromPendingPairing(provider.session, pendingStartedAt)) return false
+    if (!isSessionAcceptable(provider.session, pairingOk ? pendingStartedAt : null, activeOk ? active : null)) return false
   } else {
-    const adopted = await adoptStoredWalletConnectSession(provider, pendingStartedAt)
+    const adopted = await adoptStoredWalletConnectSession(provider, pairingOk ? pendingStartedAt : null, activeOk ? active : null)
     if (!adopted) return false
   }
   if (config.state?.status === 'connected') return true
@@ -257,6 +337,7 @@ export async function revokeInjectedPermissions(provider, timeoutMs = 2000) {
 export async function disconnectWallet(config, storage = safeStorage(), markerStorage = safeSessionStorage()) {
   blockWalletConnection()
   clearWalletConnectPairingStarted(markerStorage)
+  clearWalletConnectSessionActive(markerStorage)
   forgetWalletConnectWallet(storage)
   const current = config?.state?.connections?.get?.(config.state.current)
   const usingWalletConnect = current?.connector?.id === 'walletConnect'
@@ -280,4 +361,6 @@ export async function disconnectWallet(config, storage = safeStorage(), markerSt
   const wcProvider = provider ?? (wc ? await wc.getProvider?.().catch(() => null) : null)
   await clearStaleWalletConnectData(wcProvider)
   clearWagmiStorage(storage)
+  // Otra vez al final: ningún latido pendiente debe dejar la marca puesta.
+  clearWalletConnectSessionActive(markerStorage)
 }
