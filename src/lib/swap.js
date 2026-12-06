@@ -192,7 +192,7 @@ const QUOTE_RETRIES = 3
 // Reintenta en silencio la misma cotización cuando la API responde 429/502/503,
 // esperando lo que pide el servidor (con tope) o un retroceso creciente.
 // «too_many_address_orders» (límite de órdenes Bitcoin) no se reintenta.
-async function quoteWithRetry(client, request, { retries = QUOTE_RETRIES, signal, sleepFn = sleep } = {}) {
+export async function quoteWithRetry(client, request, { retries = QUOTE_RETRIES, signal, sleepFn = sleep } = {}) {
   for (let attempt = 0; ; attempt += 1) {
     throwIfAborted(signal)
     try {

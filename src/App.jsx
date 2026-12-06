@@ -28,14 +28,11 @@ import {
   canReuseLiveQuote,
   createClient,
   effectiveRecipient,
-  isBelowKnownMinimum,
   isConnectedWithAddress,
   isValidEvmAddress,
   liveQuotePlan,
-  minimumFromError,
   QuoteAbortedError,
   createQuoteCache,
-  quoteCacheKey,
   requestQuote,
 } from './lib/swap.js'
 import { approveExactIfNeeded } from './lib/allowance.js'
@@ -57,9 +54,41 @@ import {
   savePendingOrder,
   saveFormState,
 } from './lib/inflight.js'
-import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
-import { readDevPreviewSaldo } from './lib/sourceBalance.js'
-import { SourceBalance } from './components/SourceBalance.jsx'
+import { formatBalanceAmount, formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
+import { canShowSourceBalance, formatSourceBalanceLabel, readDevPreviewSaldo } from './lib/sourceBalance.js'
+import { useSourceBalance } from './components/SourceBalance.jsx'
+import {
+  USDC_WIRE_DECIMALS,
+  amountToInput,
+  exceedsBalance,
+  formatUsd,
+  nativeGasReserve,
+  parsePayInput,
+  payHintKey,
+  payHints,
+  percentOfBalance,
+  requestPayQuote,
+  requestSimplePayQuote,
+  tokensForUsd,
+  unitPriceText,
+  usdForTokens,
+  usdModeAvailable,
+  DIFF_WARN_BPS,
+  feeUsdValue,
+  formatDiff,
+  receiveUsdValue,
+  usdDiffBps,
+} from './lib/payAmount.js'
+import { devMockQuote } from './lib/devMockQuote.js'
+
+// Números largos: letra más chica para que quepan junto al selector (móvil).
+function amountFontSize(text) {
+  const n = String(text ?? '').length
+  if (n <= 7) return undefined
+  if (n <= 9) return 'clamp(20px, 6vw, 30px)'
+  if (n <= 12) return 'clamp(17px, 5vw, 26px)'
+  return 'clamp(15px, 4.2vw, 22px)'
+}
 
 function TokenWithBadge({ tokenIcon, chainIcon }) {
   return (
@@ -111,7 +140,9 @@ export default function App() {
   const [sourceChainId, setSourceChainId] = useState(savedForm.current.sourceChainId ?? 56)
   const [sourceTokenSymbol, setSourceTokenSymbol] = useState(savedForm.current.sourceTokenSymbol ?? 'USDC')
   const [destKey, setDestKey] = useState(savedForm.current.destKey ?? 'usdc-8453')
+  // Monto que PAGAS: en tokens de origen o en USD (amountUnit).
   const [amount, setAmount] = useState(savedForm.current.amount ?? '')
+  const [amountUnit, setAmountUnit] = useState(savedForm.current.amountUnit ?? 'token')
   const [recipient, setRecipient] = useState(savedForm.current.recipient ?? '')
   // EVM: por defecto recibe la billetera conectada; «Enviar a otra dirección» muestra el campo.
   const [sendToOther, setSendToOther] = useState(savedForm.current.sendToOther ?? false)
@@ -132,7 +163,8 @@ export default function App() {
   const waitStageRef = useRef('')
   // Cotización en vivo (estimado) mientras se llena el formulario.
   const [live, setLive] = useState({ status: 'idle', quote: null, error: '', key: '' })
-  const [knownMinimum, setKnownMinimum] = useState(null)
+  // Mínimo de SilentSwap traducido a lo que pagas: { raw, decimals, unit, pair }.
+  const [payMinimum, setPayMinimum] = useState(null)
 
   // Orden terminada (localStorage) o, si no hay, la que estaba en pleno envío al recargarse.
   const [order, setOrder] = useState(() => loadOrder() ?? loadPendingOrder())
@@ -146,6 +178,7 @@ export default function App() {
     if (!devPreview) return
     setSourceChainId(devPreview.chainId)
     setSourceTokenSymbol(devPreview.tokenSymbol)
+    if (devPreview.destKey) setDestKey(devPreview.destKey)
   }, [devPreview])
 
 
@@ -217,11 +250,29 @@ export default function App() {
     setOrder({ ...confirmed, status: 'submitted' })
   }, [order, orderState])
 
-  const amountMode = isBtcSource ? 'input' : 'receive'
-  const amountLabel =
-    amountMode === 'receive'
-      ? `El destinatario recibe (${destination.symbol})`
-      : 'Tú pagas (BTC)'
+  // Siempre se escribe lo que PAGAS. EVM privado: cálculo inverso (ver
+  // lib/payAmount.js). PRIVATE OFF: entrada exacta. Bitcoin: entrada exacta en BTC.
+  const usdAvailable = usdModeAvailable({ privacy, isBtcSource })
+  const unit = usdAvailable && amountUnit === 'usd' ? 'usd' : 'token'
+  const payDecimals = unit === 'usd' ? USDC_WIRE_DECIMALS : (sourceToken?.decimals ?? 18)
+  const payTarget = isBtcSource ? null : parsePayInput(amount, payDecimals)
+  const pairKey = payHintKey({ sourceChain, sourceToken, destination })
+
+  // Saldo del token de origen (billetera conectada, origen EVM). Vista previa: saldo simulado.
+  const balanceEnabled = !devPreview && canShowSourceBalance({ connected: isConnected, isBtcSource, token: sourceToken })
+  const balanceRefresh = `${order?.reference?.id ?? ''}:${step}`
+  const liveBalance = useSourceBalance({
+    enabled: balanceEnabled,
+    account: address,
+    chainId: sourceChain.id,
+    token: sourceToken,
+    refreshKey: balanceRefresh,
+  })
+  const balance = devPreview && !isBtcSource && sourceToken?.symbol === devPreview.symbol
+    ? devPreview.value
+    : balanceEnabled ? liveBalance.balance : null
+  const gasReserve = sourceToken?.isNative ? nativeGasReserve(sourceChain.id, liveBalance.gasPrice) : 0n
+  const balanceText = balance != null ? formatBalanceAmount(balance, sourceToken.decimals, 4) : ''
 
   const recipientAddress = effectiveRecipient({
     destinationKind: destination.kind,
@@ -229,16 +280,27 @@ export default function App() {
     typedRecipient: recipient,
     connectedAddress: address,
   })
-  // El mínimo de SilentSwap es por destinatario, en USDC, solo en modo privado.
-  const usdcReceiveMode = privacy && amountMode === 'receive' && destination.kind === 'evm' && !destination.pricing
-  const belowMinimum = usdcReceiveMode && isBelowKnownMinimum(amount, knownMinimum)
-  const minimumText = knownMinimum ? trimDecimal(formatUnitsTrim(knownMinimum.raw, knownMinimum.decimals, 6), 2) : ''
+  // El mínimo de SilentSwap es por destinatario en USDC; se guarda ya traducido
+  // a lo que pagas (tokens o USD) con el precio de la cotización.
+  const minUnit = unit === 'usd' ? 'USD' : sourceToken?.symbol
+  const activeMinimum = payMinimum && payMinimum.pair === pairKey && payMinimum.unit === minUnit ? payMinimum : null
+  const belowMinimum = Boolean(activeMinimum && payTarget != null && payTarget < activeMinimum.raw)
+  const minimumText = activeMinimum
+    ? (unit === 'usd' ? formatUsd(activeMinimum.raw) : `${formatBalanceAmount(activeMinimum.raw, activeMinimum.decimals, 4)} ${sourceToken?.symbol}`)
+    : ''
+
+  // Saldo insuficiente EN VIVO (sin abrir la billetera). En tokens se compara lo
+  // escrito; en USD, lo que la cotización realmente descontaría.
+  const tokenExceeds = unit === 'token' && exceedsBalance(payTarget, balance)
 
   const needsEvmWallet = !isBtcSource
+  const liveDebitExceeds = unit === 'usd' && balance != null && live.status === 'ready' && live.debit != null && live.debit > balance
+  const insufficient = tokenExceeds || liveDebitExceeds
 
   const validation = useMemo(() => {
     if (!amount || Number(amount) <= 0) return 'Ingresa un monto mayor que cero.'
-    if (belowMinimum) return `El mínimo es ${minimumText} USDC por envío. Sube el monto.`
+    if (belowMinimum) return `El mínimo es ≈ ${minimumText}. Sube el monto.`
+    if (insufficient) return `Saldo insuficiente: tienes ${balanceText} ${sourceToken?.symbol ?? ''}.`
     if (destination.kind === 'evm' && !sendToOther && needsEvmWallet && !isConnected) return 'Conecta tu billetera para continuar.'
     if (!recipientAddress) return destination.kind === 'btc' ? 'Ingresa la dirección Bitcoin del destinatario.' : 'Ingresa la dirección del destinatario.'
     if (destination.kind === 'btc' && !isLikelyBitcoinAddress(recipientAddress)) return 'La dirección Bitcoin del destinatario no parece válida.'
@@ -249,7 +311,7 @@ export default function App() {
     if (!privacy && destination.privateOnly) return `Recibir ${destination.symbol} solo está disponible con PRIVATE activado.`
     if (!privacy && isBtcSource) return 'Bitcoin como origen solo está disponible con PRIVATE activado.'
     return ''
-  }, [amount, belowMinimum, minimumText, sendToOther, recipientAddress, destination, isBtcSource, btcSender, needsEvmWallet, isConnected, privacy])
+  }, [amount, belowMinimum, minimumText, insufficient, balanceText, sendToOther, recipientAddress, destination, isBtcSource, btcSender, needsEvmWallet, isConnected, privacy])
 
   // Cotización en vivo: estimado de lo que pagas y las comisiones apenas hay
   // monto y monedas, sin esperar el destinatario (usa la billetera conectada o
@@ -266,9 +328,36 @@ export default function App() {
     btcSender,
     isBtcAddress: isLikelyBitcoinAddress,
   })
-  const liveKey = livePlan.skip || belowMinimum
+  const liveKey = livePlan.skip || belowMinimum || tokenExceeds || (!isBtcSource && payTarget == null)
     ? ''
-    : JSON.stringify([amount, privacy, sourceChain.id, sourceToken?.symbol, destination.key, livePlan.inputAddress, livePlan.recipient, integratorId])
+    : JSON.stringify([amount, unit, privacy, sourceChain.id, sourceToken?.symbol, destination.key, livePlan.inputAddress, livePlan.recipient, integratorId])
+
+  // Una sola función para el estimado y para «Cotizar swap»: misma consulta, mismos números.
+  // Devuelve { quote, debit, usd }.
+  async function runPayQuote({ client, recipient: to, inputAddress, signal }) {
+    if (isBtcSource) {
+      const q = await requestQuote({ client, privacy, sourceChain, sourceToken, amount, destination, recipient: to, inputAddress, signal })
+      return { quote: q, debit: null, usd: null }
+    }
+    const common = {
+      client,
+      sourceChain,
+      sourceToken,
+      destination,
+      recipient: to,
+      inputAddress,
+      target: payTarget,
+      signal,
+      // ⚠️ Solo `vite dev` + ?previewSaldo=1: cotizaciones simuladas (lib/devMockQuote.js).
+      quoteFn: import.meta.env.DEV && devPreview ? devMockQuote : undefined,
+    }
+    if (!privacy) return requestSimplePayQuote(common)
+    return requestPayQuote({ ...common, mode: unit })
+  }
+
+  function rememberMinimum(err) {
+    if (err?.minPay) setPayMinimum({ ...err.minPay, pair: pairKey })
+  }
 
   useEffect(() => {
     const seq = ++liveSeq.current
@@ -287,24 +376,18 @@ export default function App() {
           integratorId,
           btcAddress: isBtcSource ? livePlan.inputAddress : undefined,
         })
-        const args = {
+        const r = await liveQuoteCache.run(liveKey, () => runPayQuote({
           client,
-          privacy,
-          sourceChain,
-          sourceToken,
-          amount,
-          destination,
           recipient: livePlan.recipient,
           inputAddress: livePlan.inputAddress,
-        }
-        const q = await liveQuoteCache.run(quoteCacheKey(args), () => requestQuote({ ...args, signal: abort.signal }))
+          signal: abort.signal,
+        }))
         if (seq !== liveSeq.current) return
-        setLive({ status: 'ready', quote: q, error: '', key: liveKey })
+        setLive({ status: 'ready', quote: r.quote, debit: r.debit, usd: r.usd, error: '', key: liveKey })
       } catch (err) {
         if (err instanceof QuoteAbortedError || seq !== liveSeq.current) return
-        const min = minimumFromError(err)
-        if (min) setKnownMinimum(min)
-        setLive({ status: 'error', quote: null, error: translateError(err), key: liveKey })
+        rememberMinimum(err)
+        setLive({ status: 'error', quote: null, error: err?.code === 'pay_not_reached' ? 'No pudimos calcular el estimado para ese monto. Prueba otro monto.' : translateError(err), key: liveKey })
       }
     }, LIVE_QUOTE_DEBOUNCE_MS)
     return () => {
@@ -316,6 +399,67 @@ export default function App() {
   const liveSummary = live.status === 'ready' && live.quote
     ? summarizeQuote(live.quote, { sourceChain, sourceToken, destination, sourceAmount: amount })
     : null
+  const priceText = live.status === 'ready' && live.quote && !isBtcSource && live.quote.privacy
+    ? unitPriceText(live.quote, { sourceSymbol: sourceToken?.symbol, sourceDecimals: sourceToken?.decimals, destDecimals: destination.decimals })
+    : ''
+
+  // USD de lo que pagas y de lo que recibes (solo con datos de la cotización) y su diferencia.
+  const liveQuote = live.status === 'ready' ? live.quote : null
+  const payUsd = liveQuote && !isBtcSource ? (live.usd ?? null) : null
+  const receiveUsd = liveQuote ? receiveUsdValue(liveQuote) : null
+  const diffBps = usdDiffBps(payUsd, receiveUsd)
+  const feeUsd = liveQuote ? feeUsdValue(liveQuote) : null
+  // Monto que recibe, hasta 6 decimales (como SilentSwap).
+  const receiveAmountText = (() => {
+    if (!liveQuote) return ''
+    if (liveQuote.privacy && liveQuote.dest) return formatBalanceAmount(liveQuote.dest.expectedDestAmount, liveQuote.dest.assetDecimals, 6)
+    if (liveQuote.privacy) return formatBalanceAmount(liveQuote.payoutAmount, USDC_WIRE_DECIMALS, 6)
+    return liveSummary ? liveSummary.receiveText.replace(/ [A-Za-z.]+$/, '') : ''
+  })()
+
+  // Precio implícito (tokens ⇄ USD) de la última cotización de este par.
+  const rate = (() => {
+    if (live.status === 'ready' && live.debit && live.usd) return { debit: live.debit, usd: live.usd }
+    const h = payHints.get(pairKey)
+    return h && h.debit > 0n && h.usd > 0n ? { debit: h.debit, usd: h.usd } : null
+  })()
+  // Línea tenue bajo el monto: en tokens, su valor en USD; en USD, los tokens que se descuentan.
+  const altText = (() => {
+    if (!usdAvailable || payTarget == null) return ''
+    if (unit === 'token') {
+      const v = live.status === 'ready' && live.usd != null ? live.usd : usdForTokens(payTarget, rate)
+      return v != null ? `≈ ${formatUsd(v)}` : ''
+    }
+    const tk = live.status === 'ready' && live.debit != null ? live.debit : tokensForUsd(payTarget, rate)
+    return tk != null ? `≈ ${formatBalanceAmount(tk, sourceToken.decimals, 4)} ${sourceToken.symbol}` : ''
+  })()
+
+  function toggleUnit() {
+    const next = unit === 'usd' ? 'token' : 'usd'
+    let converted = ''
+    if (payTarget != null && rate) {
+      converted = next === 'usd'
+        ? amountToInput(usdForTokens(payTarget, rate), USDC_WIRE_DECIMALS, 2)
+        : amountToInput(tokensForUsd(payTarget, rate), sourceToken.decimals, 4)
+    }
+    setAmountUnit(next)
+    setAmount(converted)
+  }
+
+  // 25 % / 50 % / MAX: siempre en tokens (exacto) y redondeado hacia abajo.
+  function applyPercent(pct) {
+    if (balance == null) return
+    const v = percentOfBalance(balance, pct, { isNative: Boolean(sourceToken?.isNative), reserve: gasReserve })
+    setAmountUnit('token')
+    setAmount(amountToInput(v, sourceToken.decimals, 6))
+  }
+
+  // Formulario en sessionStorage (foxyswap.form.v2): sobrevive a una recarga
+  // mientras se firma en la billetera. Nunca claves ni datos de la billetera.
+  useEffect(() => {
+    if (step !== 'form' || devPreview) return
+    saveFormState({ privacy, sourceChainId, sourceTokenSymbol, destKey, amount, amountUnit: unit, recipient, sendToOther, btcSender })
+  }, [step, privacy, sourceChainId, sourceTokenSymbol, destKey, amount, unit, recipient, sendToOther, btcSender, devPreview])
 
   const onSelectSource = useCallback(
     async (id) => {
@@ -366,31 +510,17 @@ export default function App() {
         btcAddress: isBtcSource ? btcSender.trim() : undefined,
       })
       const inputAddress = isBtcSource ? btcSender.trim() : address
-      const args = {
-        client,
-        privacy,
-        sourceChain,
-        sourceToken,
-        amount,
-        destination,
-        recipient: recipientAddress,
-        inputAddress,
+      const r = await runPayQuote({ client, recipient: recipientAddress, inputAddress })
+      // En USD, revisar que lo que se descuenta no supere el saldo (sin abrir la billetera).
+      if (r.debit != null && balance != null && r.debit > balance) {
+        setError(`Saldo insuficiente: tienes ${balanceText} ${sourceToken?.symbol ?? ''}.`)
+        return
       }
-      // Si el estimado idéntico sigue en curso o es muy reciente, se comparte.
-      let q
-      try {
-        q = await liveQuoteCache.run(quoteCacheKey(args), () => requestQuote(args))
-      } catch (e) {
-        // El estimado compartido se canceló por un cambio de pantalla: pedir uno propio.
-        if (!(e instanceof QuoteAbortedError)) throw e
-        q = await requestQuote(args)
-      }
-      setQuote(q)
+      setQuote(r.quote)
       setStep('review')
     } catch (err) {
-      const min = minimumFromError(err)
-      if (min) setKnownMinimum(min)
-      setError(translateError(err))
+      rememberMinimum(err)
+      setError(err?.code === 'pay_not_reached' ? 'No pudimos ajustar la cotización a ese monto. Prueba otro monto.' : translateError(err))
     } finally {
       setQuoting(false)
     }
@@ -664,11 +794,24 @@ export default function App() {
               </div>
 
 
-              <div className="leg">
-                <div className="leg-head">
-                  <span>{amountMode === 'receive' ? 'Pagas con' : 'Envías'}</span>
+              <div className="leg pay-leg">
+                <div className="leg-head pay-head">
+                  <label htmlFor="amount">{isBtcSource ? 'Envías (BTC)' : 'Pagas'}</label>
+                  {balanceText && <span className="source-balance">Saldo {balanceText}</span>}
                 </div>
-                <div className="leg-controls">
+                <div className="pay-row">
+                  {unit === 'usd' && <span className="pay-prefix" aria-hidden="true">$</span>}
+                  <input
+                    id="amount"
+                    className="amount-input"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    aria-label={unit === 'usd' ? 'Monto que pagas en USD' : `Monto que pagas en ${sourceToken?.symbol ?? ''}`}
+                    value={amount}
+                    onChange={(e) => setAmount(normalizeAmountInput(e.target.value))}
+                    autoComplete="off"
+                    style={{ fontSize: amountFontSize(amount) }}
+                  />
                   <button type="button" className="select-btn currency" onClick={() => setPicker('source')} aria-label="Seleccionar moneda de origen">
                     <TokenWithBadge tokenIcon={sourceCurrency?.tokenIcon} chainIcon={sourceCurrency?.chainIcon} />
                     <span className="select-text">
@@ -678,122 +821,47 @@ export default function App() {
                     <span className="chev" aria-hidden="true">▾</span>
                   </button>
                 </div>
-                <SourceBalance
-                  connected={isConnected}
-                  isBtcSource={isBtcSource}
-                  amountMode={amountMode}
-                  account={address}
-                  chainId={sourceChain.id}
-                  token={sourceToken}
-                  refreshKey={order?.reference ?? step}
-                  preview={devPreview}
-                  onMax={(value) => setAmount(value)}
-                />
-              </div>
-
-              <div className="leg">
-                <div className="leg-head">
-                  <label htmlFor="amount">{amountLabel}</label>
-                </div>
-                <input
-                  id="amount"
-                  className="amount-input"
-                  inputMode="decimal"
-                  placeholder={amountMode === 'receive' && destination.kind === 'btc' ? '0.001' : amountMode === 'receive' && destination.pricing === 'floating' ? '0.01' : '0.00'}
-                  value={amount}
-                  onChange={(e) => setAmount(normalizeAmountInput(e.target.value))}
-                  autoComplete="off"
-                />
-                {amountMode === 'receive' && destination.kind === 'evm' && !destination.pricing && (
+                {(usdAvailable || balance != null) && (
+                  <div className="pay-sub">
+                    <span className="pay-alt">
+                      {altText && <span>{altText}</span>}
+                      {usdAvailable && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={toggleUnit}
+                          title={unit === 'usd' ? 'Escribir en tokens' : 'Escribir en USD'}
+                          aria-label={unit === 'usd' ? `Escribir el monto en ${sourceToken?.symbol ?? 'tokens'}` : 'Escribir el monto en USD'}
+                        >
+                          ⇅
+                        </button>
+                      )}
+                    </span>
+                    {balance != null && balance > 0n && (
+                      <span className="pct-btns">
+                        <button type="button" className="mini-btn" onClick={() => applyPercent(25)}>25%</button>
+                        <button type="button" className="mini-btn" onClick={() => applyPercent(50)}>50%</button>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={() => applyPercent(100)}
+                          title={sourceToken?.isNative ? 'Deja un poco para el gas' : undefined}
+                        >
+                          MAX
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                )}
+                {insufficient && (
+                  <p className="error-text">Saldo insuficiente: tienes {balanceText} {sourceToken?.symbol}.</p>
+                )}
+                {belowMinimum && <p className="error-text">El mínimo es ≈ {minimumText}. Sube el monto.</p>}
+                {isBtcSource && (
                   <p className="fine-print">
-                    Escribes cuánto recibe el destinatario (al menos ese monto). Con la comisión de integración, SilentSwap no permite fijar el monto que pagas: abajo ves cuánto pagas en total.
+                    Con Bitcoin como origen escribes lo que envías y ves un estimado de lo que llega.
                   </p>
                 )}
-                {amountMode === 'receive' && destination.kind === 'evm' && destination.pricing && (
-                  <p className="fine-print">
-                    Escribe el monto <strong>en {destination.symbol}</strong> que quieres que reciba el destinatario. El precio se mueve: abajo ves cuánto pagas y el <strong>mínimo que recibe</strong>, que queda un poco por debajo del esperado.
-                  </p>
-                )}
-                {amountMode === 'receive' && destination.suspiciousAbove && Number(amount) >= destination.suspiciousAbove && (
-                  <p className="error-text">
-                    Escribiste {amount} {destination.symbol}. El monto va en {destination.symbol}, no en dólares: ¿quisiste escribir una cantidad menor?
-                  </p>
-                )}
-                {amountMode === 'receive' && destination.kind === 'btc' && (
-                  <p className="fine-print">
-                    Escribe el monto <strong>en BTC</strong> que recibe el destinatario (por ejemplo 0.001). Abajo ves cuánto pagas en {sourceToken?.symbol ?? 'tu moneda'}.
-                  </p>
-                )}
-                {amountMode === 'receive' && destination.kind === 'btc' && Number(amount) >= 1 && (
-                  <p className="error-text">
-                    Escribiste {amount} BTC. El monto de destino va en BTC, no en dólares: ¿quisiste escribir una cantidad menor, como 0.001?
-                  </p>
-                )}
-                {amountMode === 'input' && (
-                  <p className="fine-print">
-                    Con Bitcoin como origen no se puede fijar un monto exacto de destino: escribes lo que envías y ves un estimado de lo que llega.
-                  </p>
-                )}
-                <div className="live-quote" aria-live="polite">
-                  {belowMinimum && (
-                    <p className="error-text">El mínimo es {minimumText} USDC por envío. Sube el monto.</p>
-                  )}
-                  {!belowMinimum && livePlan.skip === 'btc-sender' && amount && (
-                    <p className="fine-print">Ingresa tu dirección Bitcoin para ver el estimado.</p>
-                  )}
-                  {live.status === 'loading' && <p className="fine-print">Calculando estimado…</p>}
-                  {live.status === 'error' && <p className="error-text">{live.error}</p>}
-                  {liveSummary && (
-                    <>
-                      <div className="live-pay">
-                        <span className="leg-label">{amountMode === 'receive' ? 'Tú pagas (estimado)' : 'Recibe el destinatario (estimado)'}</span>
-                        <span className="live-pay-amount">
-                          ≈ {amountMode === 'receive' ? liveSummary.payText : liveSummary.receiveText}
-                        </span>
-                        <span className="leg-chain">{amountMode === 'receive' ? sourceChain.name : destination.chainName}</span>
-                      </div>
-                      <div className="review-rows live-rows">
-                        {amountMode === 'receive' && (
-                          <div className="review-row">
-                            <span className="review-label">Recibe el destinatario</span>
-                            <span className="review-value">≈ {liveSummary.receiveText}</span>
-                          </div>
-                        )}
-                        {liveSummary.privacy && liveSummary.minText && (
-                          <div className="review-row">
-                            <span className="review-label">Mínimo que recibe</span>
-                            <span className="review-value">{liveSummary.minText}</span>
-                          </div>
-                        )}
-                        {liveSummary.privacy && liveSummary.fees && (
-                          <>
-                            <div className="review-row">
-                              <span className="review-label">Comisión de servicio</span>
-                              <span className="review-value">{liveSummary.fees.service} USDC</span>
-                            </div>
-                            <div className="review-row">
-                              <span className="review-label">Comisión de integración</span>
-                              <span className="review-value">{liveSummary.fees.integrator} USDC</span>
-                            </div>
-                            {liveSummary.destCost && (
-                              <div className="review-row">
-                                <span className="review-label">Costo de puente y red</span>
-                                <span className="review-value">{liveSummary.destCost}</span>
-                              </div>
-                            )}
-                          </>
-                        )}
-                        {!liveSummary.privacy && liveSummary.fees && (
-                          <div className="review-row">
-                            <span className="review-label">Comisiones de red y ruta (aprox.)</span>
-                            <span className="review-value">${Number(liveSummary.fees.totalFeeUsd ?? 0).toFixed(2)}</span>
-                          </div>
-                        )}
-                      </div>
-                      <p className="fine-print">Estimado. Los montos exactos y el vencimiento se muestran en la revisión, antes de firmar.</p>
-                    </>
-                  )}
-                </div>
               </div>
 
               {isBtcSource && (
@@ -834,7 +902,10 @@ export default function App() {
                 <div className="leg-head">
                   <span>Recibe</span>
                 </div>
-                <div className="leg-controls">
+                <div className="pay-row">
+                  <span className={`receive-amount${liveSummary ? '' : ' is-empty'}`} aria-live="polite" style={{ fontSize: amountFontSize(receiveAmountText ? `≈ ${receiveAmountText}` : '') }}>
+                    {receiveAmountText ? `≈ ${receiveAmountText}` : live.status === 'loading' ? '…' : '0.00'}
+                  </span>
                   <button type="button" className="select-btn currency" onClick={() => setPicker('dest')} aria-label="Seleccionar moneda de destino">
                     <TokenWithBadge tokenIcon={destCurrency?.tokenIcon} chainIcon={destCurrency?.chainIcon} />
                     <span className="select-text">
@@ -844,6 +915,17 @@ export default function App() {
                     <span className="chev" aria-hidden="true">▾</span>
                   </button>
                 </div>
+                {receiveUsd != null && (
+                  <div className="pay-sub">
+                    <span className="pay-alt">
+                      <span>≈ {formatUsd(receiveUsd)}</span>
+                      {diffBps != null && <span className={diffBps < 0 ? 'diff-neg' : 'diff-pos'}>{formatDiff(diffBps)}</span>}
+                    </span>
+                  </div>
+                )}
+                {diffBps != null && diffBps < DIFF_WARN_BPS && (
+                  <p className="fine-print diff-warn">Recibes bastante menos de lo que pagas {formatDiff(diffBps)}. Revisa antes de seguir.</p>
+                )}
                 {destination.kind === 'btc' || sendToOther ? (
                   <>
                     <input
@@ -880,6 +962,56 @@ export default function App() {
                     </button>
                   </div>
                 )}
+              </div>
+
+              <div className="live-quote" aria-live="polite">
+                {livePlan.skip === 'btc-sender' && amount && (
+                  <p className="fine-print">Ingresa tu dirección Bitcoin para ver el estimado.</p>
+                )}
+                {live.status === 'loading' && <p className="fine-print">Calculando…</p>}
+                {live.status === 'error' && <p className="error-text">{live.error}</p>}
+                {liveSummary && (
+                  <div className="review-rows live-rows">
+                    {priceText && (
+                      <div className="review-row">
+                        <span className="review-label">Precio</span>
+                        <span className="review-value">{priceText}</span>
+                      </div>
+                    )}
+                    {!isBtcSource && (
+                      <div className="review-row">
+                        <span className="review-label">Se descuenta</span>
+                        <span className="review-value">≈ {live.debit != null ? `${formatBalanceAmount(live.debit, sourceToken.decimals, 4)} ${sourceToken.symbol}` : liveSummary.payText}</span>
+                      </div>
+                    )}
+                    {liveSummary.privacy && liveSummary.minText && (
+                      <div className="review-row">
+                        <span className="review-label">Mínimo que recibe</span>
+                        <span className="review-value">{liveSummary.minText}</span>
+                      </div>
+                    )}
+                    {feeUsd != null && (
+                      <div className="review-row">
+                        <span className="review-label">Comisión</span>
+                        <span className="review-value">≈ {formatUsd(feeUsd)}</span>
+                      </div>
+                    )}
+                    {liveSummary.privacy && liveSummary.destCost && !liveQuote?.dest?.destGasUsd && (
+                      <div className="review-row">
+                        <span className="review-label">Puente y red</span>
+                        <span className="review-value">{liveSummary.destCost}</span>
+                      </div>
+                    )}
+                    {!liveSummary.privacy && liveSummary.fees && (
+                      <div className="review-row">
+                        <span className="review-label">Comisiones de red y ruta (aprox.)</span>
+                        <span className="review-value">${Number(liveSummary.fees.totalFeeUsd ?? 0).toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {liveSummary && <p className="fine-print">Estimado. Lo que se cobra exactamente lo ves en la revisión, antes de firmar.</p>}
+                {import.meta.env.DEV && devPreview && <p className="fine-print" style={{ color: '#c9a227' }}>Vista previa local · saldo y cotizaciones SIMULADOS</p>}
               </div>
 
               <div className="warning" role="note">

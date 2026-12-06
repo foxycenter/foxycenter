@@ -12,7 +12,11 @@
 //    firmaba, al volver se muestra el seguimiento de esa orden en lugar de un
 //    formulario en blanco. Nunca va a la URL, a logs ni a analítica.
 
-export const FORM_KEY = 'foxyswap.form.v1'
+// v2: `amount` es lo que PAGAS (antes, en v1, era lo que recibe el destinatario)
+// y `amountUnit` dice si está en tokens de origen o en USD. Un v1 guardado se
+// descarta para no reinterpretar un monto de destino como monto a pagar.
+export const FORM_KEY = 'foxyswap.form.v2'
+export const LEGACY_FORM_KEYS = ['foxyswap.form.v1']
 export const PENDING_ORDER_KEY = 'foxyswap.pendingOrder.v1'
 
 export const FORM_TTL_MS = 2 * 60 * 60 * 1000
@@ -73,6 +77,7 @@ export function saveFormState(form, now = Date.now(), storage = sessionStore()) 
     sourceTokenSymbol: String(form.sourceTokenSymbol ?? ''),
     destKey: String(form.destKey ?? ''),
     amount: String(form.amount ?? ''),
+    amountUnit: form.amountUnit === 'usd' ? 'usd' : 'token',
     recipient: String(form.recipient ?? ''),
     sendToOther: Boolean(form.sendToOther),
     btcSender: String(form.btcSender ?? ''),
@@ -81,6 +86,7 @@ export function saveFormState(form, now = Date.now(), storage = sessionStore()) 
 
 // `isValidChain(id)` y `isValidDest(key)` evitan restaurar valores que ya no existen.
 export function loadFormState({ now = Date.now(), storage = sessionStore(), isValidChain, isValidDest } = {}) {
+  for (const legacy of LEGACY_FORM_KEYS) remove(storage, legacy)
   const raw = readJson(storage, FORM_KEY)
   if (!raw || typeof raw !== 'object') return null
   if (!fresh(raw.savedAt, FORM_TTL_MS, now)) {
@@ -100,6 +106,7 @@ export function loadFormState({ now = Date.now(), storage = sessionStore(), isVa
     out.destKey = raw.destKey
   }
   if (typeof raw.amount === 'string' && raw.amount.length <= 40 && AMOUNT_RE.test(raw.amount)) out.amount = raw.amount
+  if (raw.amountUnit === 'usd' || raw.amountUnit === 'token') out.amountUnit = raw.amountUnit
   if (typeof raw.recipient === 'string' && raw.recipient.length <= 120) out.recipient = raw.recipient
   if (typeof raw.sendToOther === 'boolean') out.sendToOther = raw.sendToOther
   if (typeof raw.btcSender === 'string' && raw.btcSender.length <= 120) out.btcSender = raw.btcSender
@@ -108,6 +115,7 @@ export function loadFormState({ now = Date.now(), storage = sessionStore(), isVa
 
 export function clearFormState(storage = sessionStore()) {
   remove(storage, FORM_KEY)
+  for (const legacy of LEGACY_FORM_KEYS) remove(storage, legacy)
 }
 
 // ---- Orden en envío ---------------------------------------------------------

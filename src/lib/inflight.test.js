@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   FORM_KEY,
+  LEGACY_FORM_KEYS,
   FORM_TTL_MS,
   PENDING_ORDER_KEY,
   PENDING_ORDER_TTL_MS,
@@ -31,6 +32,7 @@ const FORM = {
   sourceTokenSymbol: 'SQGROW',
   destKey: 'usdc-8453',
   amount: '12.5',
+  amountUnit: 'token',
   recipient: '',
   sendToOther: false,
   btcSender: '',
@@ -120,4 +122,22 @@ test('orden en envío: el token no queda en la clave ni en un resumen de texto d
 test('pendingOrderConfirmed: solo cuando ya se ve el depósito', () => {
   for (const s of ['AWAITING_DEPOSIT', 'DROPPED', 'UNKNOWN', '', undefined]) assert.equal(pendingOrderConfirmed(s), false, String(s))
   for (const s of ['OPEN', 'FULFILLING', 'FULFILLED', 'CLAIM_READY', 'COMPLETED', 'FAILED']) assert.equal(pendingOrderConfirmed(s), true, s)
+})
+
+test('formulario v2: el monto es lo que pagas; guarda la unidad (token/USD)', () => {
+  const st = store()
+  assert.equal(FORM_KEY, 'foxyswap.form.v2')
+  saveFormState({ ...FORM, amount: '148.7', amountUnit: 'usd' }, NOW, st)
+  const r = loadFormState({ now: NOW, storage: st })
+  assert.equal(r.amount, '148.7')
+  assert.equal(r.amountUnit, 'usd')
+  saveFormState({ ...FORM, amountUnit: 'pesos' }, NOW, st)
+  assert.equal(loadFormState({ now: NOW, storage: st }).amountUnit, 'token')
+})
+
+test('formulario v1 (monto de destino) se descarta y se borra', () => {
+  const st = store()
+  st.setItem(LEGACY_FORM_KEYS[0], JSON.stringify({ savedAt: NOW, amount: '25', destKey: 'usdc-8453' }))
+  assert.equal(loadFormState({ now: NOW, storage: st }), null)
+  assert.equal(st.has(LEGACY_FORM_KEYS[0]), false)
 })
