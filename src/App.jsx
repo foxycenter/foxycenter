@@ -55,6 +55,10 @@ import {
 import { logRequestError } from './lib/connDiagWiring.js'
 import { isDiagEnabled, logDiag } from './lib/connDiag.js'
 import DiagPanel from './components/DiagPanel.jsx'
+import UpdateBanner from './components/UpdateBanner.jsx'
+import { useVersionCheck } from './lib/useVersionCheck.js'
+import { versionBusyLevel } from './lib/versionCheck.js'
+import { readWalletRequestSent } from './lib/walletConnectResume.js'
 import {
   clearPendingOrder,
   clearHandoff,
@@ -512,6 +516,34 @@ export default function App() {
       window.removeEventListener('pagehide', leave)
     }
   }, [])
+
+  // Pestaña vieja: si el servidor ya publicó otra versión, recarga cuando la
+  // página está libre (ver lib/versionCheck.js). Nunca conecta ni desconecta.
+  const versionState = useRef(null)
+  versionState.current = { placing, order, quoting, step, walletOpen }
+  const version = useVersionCheck({
+    getBusy: (trigger) => {
+      const v = versionState.current
+      const el = typeof document !== 'undefined' ? document.activeElement : null
+      return versionBusyLevel({
+        placing: v.placing,
+        orderPending: Boolean(v.order?.pending) || Boolean(loadPendingOrder()),
+        walletStatus: wagmiConfig.state.status,
+        pairingActive: isPendingPairingActive(readWalletConnectPairingStarted()),
+        walletRequestAt: readWalletRequestSent(),
+        walletSheetOpen: v.walletOpen,
+        quoting: v.quoting,
+        step: v.step,
+        // Escribiendo: solo frena la comprobación periódica (al volver a la
+        // pestaña sí recarga: el formulario se guarda y se restaura).
+        typing: trigger === 'interval' && Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')),
+      })
+    },
+    saveBeforeReload: () => {
+      if (formRef.current?.amount) saveFormState(formRef.current)
+    },
+    idleKey: `${placing}|${quoting}|${step}|${walletOpen}|${order?.pending ? 1 : 0}`,
+  })
 
   const onSelectSource = useCallback(
     async (id) => {
@@ -1203,6 +1235,7 @@ export default function App() {
         onClose={() => setPicker(null)}
       />
       <WalletSheet open={walletOpen} onClose={() => setWalletOpen(false)} autoConnect={autoConnect} />
+      {version.banner && <UpdateBanner deferred={version.deferred} onApply={version.apply} />}
       {diagOn && <DiagPanel />}
     </div>
   )

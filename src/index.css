@@ -624,3 +624,13 @@ a { color: inherit; text-decoration: none; }
 .diag-list { margin: 0; padding-left: 18px; word-break: break-word; }
 .diag-list li { margin: 1px 0; }
 .wc-slow { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- Aviso de versión nueva ---------- */
+.update-banner {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 9000;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); width: max-content; max-width: calc(100vw - 24px);
+  padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255, 122, 26, 0.55);
+  background: rgba(13, 13, 20, 0.94); color: var(--orange-2); font-size: 12.5px; font-weight: 700;
+  text-align: center; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.update-banner:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }

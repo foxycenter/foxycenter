@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { buildVersionPlugin, resolveBuildId } from './scripts/buildId.mjs'
 
 const UPSTREAM = 'https://api.silentswap.com'
 
@@ -22,7 +23,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const integratorId = process.env.SILENTSWAP_INTEGRATION_ID || env.SILENTSWAP_INTEGRATION_ID || ''
   return {
-    plugins: [react(), localConfigEndpoint(integratorId)],
+    plugins: [react(), localConfigEndpoint(integratorId), buildVersionPlugin(resolveBuildId())],
     base: './',
     server: {
       port: 3000,
