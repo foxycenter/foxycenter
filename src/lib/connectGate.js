@@ -40,8 +40,11 @@ function currentHasAccounts(state) {
   return Array.isArray(connection?.accounts) && connection.accounts.length > 0
 }
 
-function revert(config, state) {
+import { logDiag } from './connDiag.js'
+
+function revert(config, state, why = '') {
   const connection = state.current ? state.connections?.get?.(state.current) : null
+  logDiag('disconnect', { by: 'gate', why, connector: connection?.connector?.id ?? '' })
   const emitter = connection?.connector?.emitter
   if (emitter && typeof emitter.emit === 'function') {
     // Igual que una desconexión de wagmi: limpia la conexión y deja el conector
@@ -65,7 +68,7 @@ export function installConnectionGate(config) {
         allowed = true
         return
       }
-      if (shouldBlockConnection(prevStatus, status, allowed, accounts === '1')) revert(config, config.state)
+      if (shouldBlockConnection(prevStatus, status, allowed, accounts === '1')) revert(config, config.state, accounts === '1' ? 'unrequested' : 'no-accounts')
     },
   )
 }

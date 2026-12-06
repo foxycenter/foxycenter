@@ -46,6 +46,10 @@ import { translateError } from './lib/errors.js'
 import { checkSourceBalance } from './lib/balanceCheck.js'
 import { createWalletWait, shouldWatchSilence } from './lib/walletWait.js'
 import { clearOrder, loadOrder, saveOrder } from './lib/orders.js'
+import { clearWalletRequestSent, markWalletRequestSent, resumeWalletConnectSession } from './lib/walletConnectResume.js'
+import { logRequestError } from './lib/connDiagWiring.js'
+import { isDiagEnabled, logDiag } from './lib/connDiag.js'
+import DiagPanel from './components/DiagPanel.jsx'
 import {
   clearPendingOrder,
   loadFormState,
@@ -112,6 +116,15 @@ export default function App() {
   const { data: walletClient } = useWalletClient()
   const { switchChainAsync } = useSwitchChain()
   const disconnect = useDisconnectWallet()
+  // Desconectar pide un segundo toque (antes un toque accidental en la dirección
+  // al volver de la billetera desconectaba al instante).
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  useEffect(() => {
+    if (!confirmDisconnect) return undefined
+    const t = setTimeout(() => setConfirmDisconnect(false), 4000)
+    return () => clearTimeout(t)
+  }, [confirmDisconnect])
+  const diagOn = useMemo(() => isDiagEnabled(), [])
   const autoConnect = useWalletAutoConnect()
   useWalletConnectResume()
 
@@ -578,6 +591,18 @@ export default function App() {
     setWalletSilent(null)
     setPlacing(true)
     try {
+      // ¿Se cayó la conexión mientras estabas en la billetera? Primero se intenta
+      // restaurar EN SILENCIO la sesión que ya aprobaste en esta pestaña. Nunca
+      // se abre el modal ni se pide una conexión nueva desde aquí.
+      if (!isBtcSource && wagmiConfig.state.status !== 'connected') {
+        setPlacingStatus('Recuperando la conexión con tu billetera…')
+        const ok = await resumeWalletConnectSession(wagmiConfig).catch(() => false)
+        logDiag('confirm-resume', { ok })
+        if (!ok || wagmiConfig.state.status !== 'connected') {
+          setError('Tu billetera se desconectó. Toca «Conectar billetera» arriba para volver a conectarla y luego confirma de nuevo.')
+          return
+        }
+      }
       // Saldo ANTES de abrir la billetera: sin saldo no se pide cambio de red ni
       // aprobación (ver lib/balanceCheck.js). Si no se puede leer, sigue el flujo.
       if (!isBtcSource && quote.privacy && address) {
@@ -599,6 +624,7 @@ export default function App() {
       let signer
       if (!isBtcSource) {
         waitStageRef.current = 'chain'
+        markWalletRequestSent()
         setPlacingStatus('Verificando la red de tu billetera…')
         signer = await wait.run(() => ensureWalletOnChain(sourceChain.id, {
           getWalletChainId: async () => {
@@ -617,6 +643,7 @@ export default function App() {
       // Aprobación exacta (no ilimitada) antes de placeOrder; ver lib/allowance.js.
       if (!isBtcSource && quote.privacy && signer) {
         waitStageRef.current = 'approve'
+        markWalletRequestSent()
         await wait.run(({ touch }) => approveExactIfNeeded({
           quote,
           walletClient: signer,
@@ -652,6 +679,7 @@ export default function App() {
       // Chrome recarga la página mientras firmas en la billetera, al volver se
       // muestra su seguimiento (ver lib/inflight.js).
       savePendingOrder({ quote, summary: summarize(quote) })
+      markWalletRequestSent()
       const placing$ = client.placeOrder(quote)
       // Si la billetera responde tarde, después de cancelar, y la orden SÍ se creó
       // (el usuario la firmó), no se pierde: se guarda y se muestra su seguimiento.
@@ -675,8 +703,10 @@ export default function App() {
       setStep('tracking')
     } catch (err) {
       clearPendingOrder()
+      logRequestError(waitStageRef.current || 'confirm', err)
       setError(translateError(err))
     } finally {
+      clearWalletRequestSent()
       // Solo el intento vigente apaga el estado de espera.
       if (walletWaitRef.current === wait) {
         setPlacing(false)
@@ -721,12 +751,20 @@ export default function App() {
           {walletReady || devPreview ? (
             <button
               type="button"
-              className="btn btn-wallet is-connected"
-              onClick={() => { if (walletReady) disconnect() }}
+              className={`btn btn-wallet is-connected${confirmDisconnect ? ' is-confirm' : ''}`}
+              onClick={() => {
+                if (!walletReady) return
+                if (!confirmDisconnect) {
+                  setConfirmDisconnect(true)
+                  return
+                }
+                setConfirmDisconnect(false)
+                disconnect('user-header')
+              }}
               title="Desconectar"
-              aria-label={`Desconectar ${shortAddress(address || devPreview?.address, 4)}`}
+              aria-label={confirmDisconnect ? 'Toca de nuevo para desconectar' : `Billetera ${shortAddress(address || devPreview?.address, 4)}. Toca para desconectar`}
             >
-              {shortAddress(address || devPreview?.address, 4)}
+              {confirmDisconnect ? 'Desconectar ✕' : shortAddress(address || devPreview?.address, 4)}
             </button>
           ) : autoConnect.inWallet ? (
             <button
@@ -1130,6 +1168,7 @@ export default function App() {
         onClose={() => setPicker(null)}
       />
       <WalletSheet open={walletOpen} onClose={() => setWalletOpen(false)} autoConnect={autoConnect} />
+      {diagOn && <DiagPanel />}
     </div>
   )
 }

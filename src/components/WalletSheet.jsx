@@ -11,7 +11,9 @@ import {
 } from '../lib/browsers.js'
 import { KNOWN_WALLETS, PLAY, appUrl, connectorForWallet } from '../lib/wallets.js'
 import { supportsWalletConnectLink, walletConnectDeepLink } from '../lib/walletconnect.js'
-import { markWalletConnectPairingStarted } from '../lib/walletConnectResume.js'
+import { markWalletConnectPairingStarted, repairProviderAccounts, resumeWalletConnectSession } from '../lib/walletConnectResume.js'
+import { wagmiConfig } from '../wagmi.js'
+import { logDiag } from '../lib/connDiag.js'
 import { allowWalletConnection } from '../lib/connectGate.js'
 import { rememberWalletConnectWallet } from '../lib/wcRequestRedirect.js'
 import {
@@ -80,6 +82,9 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   const wcAutoRetried = useRef(false)
   const [wcUriFailed, setWcUriFailed] = useState(false)
   const [wcUriFailReason, setWcUriFailReason] = useState('')
+  // Más de 8 s sin enlace: se muestra «Reintentar» sin esperar al límite de 15 s.
+  const [wcSlow, setWcSlow] = useState(false)
+  const wcSlowTimer = useRef(null)
   const mobile = isMobile()
 
   useEffect(() => {
@@ -113,6 +118,8 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
   useEffect(() => {
     const onMessage = ({ type, data }) => {
       if (type === 'display_uri' && typeof data === 'string') {
+        logDiag('pairing', { ev: 'uri-ready' })
+        setWcSlow(false)
         wcUriRef.current = data
         if (wcUriTimer.current) {
           clearTimeout(wcUriTimer.current)
@@ -236,9 +243,15 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
       clearTimeout(wcUriTimer.current)
       wcUriTimer.current = null
     }
+    if (wcSlowTimer.current) {
+      clearTimeout(wcSlowTimer.current)
+      wcSlowTimer.current = null
+    }
+    setWcSlow(false)
   }
 
   async function retryWalletConnectAfterTimeout(wallet, { auto }) {
+    logDiag('pairing', { ev: 'retry-reload', auto: Boolean(auto) })
     clearUriTimer()
     wcPending.current = false
     wcUriRef.current = ''
@@ -250,8 +263,16 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
 
   function armUriTimeout(wallet) {
     clearUriTimer()
+    wcSlowTimer.current = setTimeout(() => {
+      wcSlowTimer.current = null
+      if (!wcUriRef.current) {
+        logDiag('pairing', { ev: 'slow-8s' })
+        setWcSlow(true)
+      }
+    }, 8000)
     wcUriTimer.current = setTimeout(() => {
       wcUriTimer.current = null
+      logDiag('pairing', { ev: 'uri-timeout', hasUri: Boolean(wcUriRef.current) })
       const step = nextStepAfterUriTimeout({
         hasUri: Boolean(wcUriRef.current),
         alreadyAutoRetried: wcAutoRetried.current,
@@ -266,9 +287,28 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     }, WC_URI_TIMEOUT_MS)
   }
 
-  function beginWalletConnectPairing(wallet) {
+  async function beginWalletConnectPairing(wallet) {
     // Un intento anterior que nunca generó el enlace no debe bloquear uno nuevo.
     if (wcPending.current && wcUriRef.current) return
+    logDiag('pairing', { ev: 'start', wallet: wallet?.id ?? 'wc' })
+    // ¿Ya hay una sesión aprobada en esta pestaña (se cayó la conexión de la
+    // página, no la de la billetera)? El usuario tocó conectar: se restaura esa
+    // sesión en vez de generar un enlace nuevo que puede quedarse colgado.
+    try {
+      const provider = await wcConnector?.getProvider?.()
+      if (provider?.session) {
+        repairProviderAccounts(provider)
+        const ok = await resumeWalletConnectSession(wagmiConfig).catch(() => false)
+        logDiag('pairing', { ev: 'reuse-session', ok })
+        if (ok) {
+          setWc(null)
+          onClose()
+          return
+        }
+      }
+    } catch {
+      // sigue con un emparejamiento normal
+    }
     const attempt = ++wcAttempt.current
     wcPending.current = true
     setWcUriFailed(false)
@@ -300,6 +340,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
       { connector: wcConnector },
       {
         onSuccess: () => {
+          logDiag('pairing', { ev: 'connected' })
           wcPending.current = false
           clearUriTimer()
           clearWcRetry()
@@ -308,6 +349,7 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
         },
         onError: (err) => {
           wcPending.current = false
+          logDiag('pairing', { ev: 'error', code: err?.code ?? '', msg: err?.shortMessage || err?.message || '' })
           if (wcAttempt.current !== attempt) return
           clearUriTimer()
           if (!wcUriRef.current) {
@@ -404,7 +446,21 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                     Abrir {wc.wallet.name}
                   </a>
                 ) : (
-                  <div className="wc-loading"><span className="spinner" /> Generando enlace seguro…</div>
+                  <>
+                    <div className="wc-loading"><span className="spinner" /> Generando enlace seguro…</div>
+                    {wcSlow && (
+                      <div className="wc-slow" role="status">
+                        <p className="fine-print">Está tardando más de lo normal.</p>
+                        <button
+                          type="button"
+                          className="btn btn-wallet is-cta"
+                          onClick={() => retryWalletConnectAfterTimeout(wc.wallet, { auto: false })}
+                        >
+                          Reintentar
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
                 {!(wcUriFailed && !wc.uri) && (
                   <p className="inwallet-connect-hint">

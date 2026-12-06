@@ -19,6 +19,7 @@ import { disconnect, reconnect } from '@wagmi/core'
 import { clearStaleWalletConnectData, clearWalletConnectLocalKeys, deleteWalletConnectDatabase } from './wcStorage.js'
 import { allowWalletConnection, blockWalletConnection } from './connectGate.js'
 import { forgetWalletConnectWallet } from './wcRequestRedirect.js'
+import { logDiag } from './connDiag.js'
 
 export const WC_PENDING_KEY = 'foxyswap.wc.pendingPairingAt'
 
@@ -115,6 +116,78 @@ export function clearWalletConnectSessionActive(storage = safeSessionStorage()) 
   } catch {
     // ignorar
   }
+}
+
+// ── Marcas compartidas entre pestañas (localStorage, SOLO la hora) ──────────
+// Caso: Trust devuelve al usuario abriendo foxycenter.org en una pestaña NUEVA
+// (redirect de WalletConnect). Esa pestaña no tiene sessionStorage y antes
+// borraba la sesión compartida: localStorage de wagmi/WalletConnect y además
+// pedía borrar la IndexedDB de WalletConnect. Comprobado en el código de
+// idb-keyval (lo usa @walletconnect/keyvaluestorage): deja la conexión a la base
+// abierta y no atiende `versionchange`, así que, con otra pestaña viva, el
+// borrado queda BLOQUEADO y toda apertura posterior de la base en la pestaña
+// nueva queda en cola detrás → WalletConnect no arranca («Generando enlace
+// seguro…» sin fin).
+//  - lastActiveAt: alguna pestaña tuvo una sesión WalletConnect activa hace poco.
+//    Una pestaña nueva NO borra nada mientras esté vigente (no se conecta: solo
+//    no rompe la otra pestaña).
+//  - walletRequestAt: se acaba de pedir una firma/aprobación a la billetera. Una
+//    pestaña nueva abierta en ese lapso es el regreso desde la billetera:
+//    restaura la sesión ya aprobada (sin modal, sin conexión nueva).
+export const WC_LAST_ACTIVE_KEY = 'foxyswap.wc.lastActiveAt'
+export const WC_WALLET_REQUEST_KEY = 'foxyswap.wc.walletRequestAt'
+export const LAST_ACTIVE_TTL_MS = 30 * 60 * 1000
+export const WALLET_REQUEST_TTL_MS = 5 * 60 * 1000
+
+function readStamp(storage, key) {
+  try {
+    const v = Number(storage?.getItem(key))
+    return Number.isFinite(v) && v > 0 ? v : null
+  } catch {
+    return null
+  }
+}
+
+function writeStamp(storage, key, now) {
+  try {
+    storage?.setItem(key, String(now))
+  } catch {
+    // ignorar
+  }
+}
+
+function removeStamp(storage, key) {
+  try {
+    storage?.removeItem(key)
+  } catch {
+    // ignorar
+  }
+}
+
+function stampFresh(at, ttl, now) {
+  if (!at) return false
+  if (at > now + CLOCK_SKEW_MS) return false
+  return now - at <= ttl
+}
+
+export function markWalletConnectLastActive(now = Date.now(), storage = safeStorage()) {
+  writeStamp(storage, WC_LAST_ACTIVE_KEY, now)
+}
+export function readWalletConnectLastActive(storage = safeStorage()) {
+  return readStamp(storage, WC_LAST_ACTIVE_KEY)
+}
+export function markWalletRequestSent(now = Date.now(), storage = safeStorage()) {
+  writeStamp(storage, WC_WALLET_REQUEST_KEY, now)
+}
+export function readWalletRequestSent(storage = safeStorage()) {
+  return readStamp(storage, WC_WALLET_REQUEST_KEY)
+}
+export function clearWalletRequestSent(storage = safeStorage()) {
+  removeStamp(storage, WC_WALLET_REQUEST_KEY)
+}
+export function clearSharedWalletMarks(storage = safeStorage()) {
+  removeStamp(storage, WC_LAST_ACTIVE_KEY)
+  removeStamp(storage, WC_WALLET_REQUEST_KEY)
 }
 
 export function isActiveSessionFresh(active, now = Date.now()) {
@@ -231,12 +304,31 @@ export function guardWalletSession({
   const started = readWalletConnectPairingStarted(session)
   const active = readWalletConnectSessionActive(session)
   if (decideSessionRestore(started, now, active) === 'resume') {
+    logDiag('guard', { decision: 'resume', why: isPendingPairingActive(started, now) ? 'pairing' : 'tab-active' })
+    return { decision: 'resume', removed: [] }
+  }
+  // Pestaña nueva justo después de pedir una firma: es el regreso desde la
+  // billetera. Se restaura la sesión ya aprobada (la marca de pestaña queda sin
+  // dirección: solo se exige que la sesión siga vigente).
+  const requestAt = readWalletRequestSent(local)
+  if (stampFresh(requestAt, WALLET_REQUEST_TTL_MS, now)) {
+    markWalletConnectSessionActive('', now, session)
+    logDiag('guard', { decision: 'resume', why: 'wallet-return-new-tab', ageS: Math.round((now - requestAt) / 1000) })
     return { decision: 'resume', removed: [] }
   }
   if (started) clearWalletConnectPairingStarted(session)
   if (active) clearWalletConnectSessionActive(session)
+  // Otra pestaña tuvo una sesión activa hace poco: no se borra nada (borrar
+  // rompería esa pestaña y bloquearía WalletConnect aquí). Esta pestaña igual
+  // arranca desconectada: no se restaura ni se conecta nada.
+  const lastActive = readWalletConnectLastActive(local)
+  if (stampFresh(lastActive, LAST_ACTIVE_TTL_MS, now)) {
+    logDiag('guard', { decision: 'keep', why: 'other-tab-recent', ageS: Math.round((now - lastActive) / 1000) })
+    return { decision: 'keep', removed: [] }
+  }
   const removed = [...clearWagmiStorage(local), ...clearWalletConnectLocalKeys(local)]
   forgetWalletConnectWallet(local)
+  clearSharedWalletMarks(local)
   // IndexedDB de WalletConnect (sesiones y emparejamientos). Se pide el borrado
   // antes de que nada abra la base: la petición queda primera en la cola.
   try {
@@ -244,7 +336,36 @@ export function guardWalletSession({
   } catch {
     // ignorar
   }
+  logDiag('guard', { decision: 'clean', removed: removed.length })
   return { decision: 'clean', removed }
+}
+
+// Si el proveedor tiene sesión pero se quedó sin cuentas (EthereumProvider
+// filtra session.namespaces.eip155.accounts por su chainId actual en
+// setAccounts; si esa red no tiene cuentas queda []), wagmi lo trata como
+// desconexión (onAccountsChanged([]) → onDisconnect). Se reponen las cuentas
+// desde la sesión aprobada, prefiriendo la red actual del proveedor.
+export function repairProviderAccounts(provider) {
+  try {
+    if (!provider?.session) return false
+    if (Array.isArray(provider.accounts) && provider.accounts.length) return false
+    const list = provider.session.namespaces?.eip155?.accounts
+    if (!Array.isArray(list) || !list.length) return false
+    const parsed = list
+      .map((a) => String(a).split(':'))
+      .filter((p) => p.length === 3 && p[2])
+      .map(([, chain, addr]) => ({ chainId: Number(chain), addr }))
+    if (!parsed.length) return false
+    const current = Number(provider.chainId)
+    const onCurrent = parsed.filter((p) => p.chainId === current)
+    const pick = onCurrent.length ? onCurrent : parsed.filter((p) => p.chainId === parsed[0].chainId)
+    provider.chainId = pick[0].chainId
+    provider.accounts = [...new Set(pick.map((p) => p.addr))]
+    logDiag('wc-repair', { chainId: provider.chainId, n: provider.accounts.length })
+    return true
+  } catch {
+    return false
+  }
 }
 
 let running = null
@@ -275,15 +396,23 @@ async function doResume(config) {
   const provider = await connector.getProvider?.().catch(() => null)
   if (!provider) return false
   if (provider.session) {
-    if (!isSessionAcceptable(provider.session, pairingOk ? pendingStartedAt : null, activeOk ? active : null)) return false
+    if (!isSessionAcceptable(provider.session, pairingOk ? pendingStartedAt : null, activeOk ? active : null)) {
+      logDiag('resume', { ok: false, why: 'session-not-acceptable' })
+      return false
+    }
   } else {
     const adopted = await adoptStoredWalletConnectSession(provider, pairingOk ? pendingStartedAt : null, activeOk ? active : null)
-    if (!adopted) return false
+    if (!adopted) {
+      logDiag('resume', { ok: false, why: 'no-stored-session' })
+      return false
+    }
   }
+  repairProviderAccounts(provider)
   if (config.state?.status === 'connected') return true
   await reconnect(config, { connectors: [connector] }).catch(() => [])
   const connected = config.state?.status === 'connected'
   if (connected) clearWalletConnectPairingStarted()
+  logDiag('resume', { ok: connected, via: pairingOk ? 'pairing' : 'active' })
   return connected
 }
 
@@ -334,8 +463,10 @@ export async function revokeInjectedPermissions(provider, timeoutMs = 2000) {
 }
 
 // Cierra la conexión en la página y borra la sesión guardada (WalletConnect y wagmi).
-export async function disconnectWallet(config, storage = safeStorage(), markerStorage = safeSessionStorage()) {
+export async function disconnectWallet(config, storage = safeStorage(), markerStorage = safeSessionStorage(), reason = 'user') {
+  logDiag('disconnect', { by: reason })
   blockWalletConnection()
+  clearSharedWalletMarks(storage)
   clearWalletConnectPairingStarted(markerStorage)
   clearWalletConnectSessionActive(markerStorage)
   forgetWalletConnectWallet(storage)

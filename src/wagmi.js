@@ -3,6 +3,7 @@ import { walletConnect } from 'wagmi/connectors'
 import { getEvmViemChains } from './lib/chains.js'
 import { getRequestProvider } from './lib/injected.js'
 import { installConnectionGate } from './lib/connectGate.js'
+import { installConnectionDiagnostics } from './lib/connDiagWiring.js'
 import { guardWalletSession } from './lib/walletConnectResume.js'
 import { REOWN_PROJECT_ID, walletConnectMetadata, walletConnectOrigin } from './lib/walletconnect.js'
 
@@ -61,3 +62,6 @@ export const wagmiConfig = createConfig({
 // Sin clic no hay conexión: revierte la conexión automática que hace el conector
 // inyectado (MetaMask) al cargar si el sitio ya tenía permiso.
 installConnectionGate(wagmiConfig)
+
+// Registro de diagnóstico (solo lectura, solo local; se ve con ?diag=1).
+installConnectionDiagnostics(wagmiConfig)

@@ -7,6 +7,7 @@ import {
   disconnectWallet,
   isActiveSessionFresh,
   isPendingPairingActive,
+  markWalletConnectLastActive,
   markWalletConnectSessionActive,
   readWalletConnectPairingStarted,
   readWalletConnectSessionActive,
@@ -26,7 +27,10 @@ export function useWalletConnectResume() {
   // app de la billetera (la pestaña pasa a segundo plano).
   useEffect(() => {
     if (!viaWalletConnect) return undefined
-    const mark = () => markWalletConnectSessionActive(address)
+    const mark = () => {
+      markWalletConnectSessionActive(address)
+      markWalletConnectLastActive()
+    }
     mark()
     const interval = setInterval(mark, 30 * 1000)
     const onHide = () => {
@@ -81,5 +85,5 @@ export function useWalletConnectResume() {
 }
 
 export function useDisconnectWallet() {
-  return useCallback(() => disconnectWallet(wagmiConfig), [])
+  return useCallback((reason = 'user') => disconnectWallet(wagmiConfig, undefined, undefined, reason), [])
 }

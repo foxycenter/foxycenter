@@ -69,6 +69,15 @@ export const WALLET_CANCEL_MESSAGE =
 export const WALLET_TIMEOUT_MESSAGE =
   'Tu billetera no respondió en 3 minutos. No se envió nada. Revisa si la solicitud sigue abierta en la billetera, ciérrala y vuelve a intentar.'
 
+export const SIGN_RETRY_MESSAGE = 'No se pudo firmar, intenta de nuevo. Tu billetera sigue conectada y no se envió nada nuevo.'
+
+// Fallas del canal WalletConnect (relay, sesión, petición vencida), no del usuario.
+const WALLET_TRANSPORT_TEXT = /no matching key|missing or invalid|session (topic )?(doesn't exist|does not exist|not found)|session_request|request expired|relay|websocket|socket (closed|hang up)|stalled|pairing/i
+export function isWalletTransportError(error) {
+  const msg = String(error?.shortMessage ?? error?.message ?? '') + ' ' + String(error?.cause?.message ?? '')
+  return WALLET_TRANSPORT_TEXT.test(msg)
+}
+
 export function translateError(error) {
   if (!error) return ''
   if (error?.code === 'wallet_wait_cancelled') return WALLET_CANCEL_MESSAGE
@@ -129,6 +138,7 @@ export function translateError(error) {
     return 'Ya hay una solicitud abierta en tu billetera. Ábrela y confírmala o recházala, y vuelve a intentar.'
   if (/connector not connected|ConnectorNotConnected|not connected/i.test(msg))
     return 'La billetera no está conectada. Conéctala y vuelve a intentar.'
+  if (isWalletTransportError(error)) return SIGN_RETRY_MESSAGE
   if (/allowance|approve/i.test(msg) && /revert/i.test(msg))
     return 'La aprobación del token no se completó. No se envió el swap. Vuelve a intentar.'
   if (/gas required exceeds|exceeds the balance|insufficient funds for gas/i.test(msg))
