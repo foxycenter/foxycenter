@@ -36,6 +36,7 @@ import {
   hasInjectedProvider,
   mustUseInjectedPath,
   requestAccounts,
+  shouldConnectWithConnector,
   shouldTreatAsInApp,
   waitForRequestProvider,
 } from '../lib/injected.js'
@@ -620,6 +621,11 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
                       onClick={async () => {
                         // Dentro de una billetera (Trust, etc.) o un WebView, o si hay provider
                         // inyectado: pedir cuentas al provider. Nunca deep link.
+                        if (shouldConnectWithConnector({ connector: wallet.connector, inThisWallet, walletBrowserId })) {
+                          setConnectError('')
+                          connectWith(wallet.connector)
+                          return
+                        }
                         const injectedPath = mustUseInjectedPath({ walletBrowserId })
                           || inThisWallet
                           || Boolean(wallet.connector)
