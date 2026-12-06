@@ -678,6 +678,17 @@ export default function App() {
                     <span className="chev" aria-hidden="true">▾</span>
                   </button>
                 </div>
+                <SourceBalance
+                  connected={isConnected}
+                  isBtcSource={isBtcSource}
+                  amountMode={amountMode}
+                  account={address}
+                  chainId={sourceChain.id}
+                  token={sourceToken}
+                  refreshKey={order?.reference ?? step}
+                  preview={devPreview}
+                  onMax={(value) => setAmount(value)}
+                />
               </div>
 
               <div className="leg">
@@ -692,17 +703,6 @@ export default function App() {
                   value={amount}
                   onChange={(e) => setAmount(normalizeAmountInput(e.target.value))}
                   autoComplete="off"
-                />
-                <SourceBalance
-                  connected={isConnected}
-                  isBtcSource={isBtcSource}
-                  amountMode={amountMode}
-                  account={address}
-                  chainId={sourceChain.id}
-                  token={sourceToken}
-                  refreshKey={order?.reference ?? step}
-                  preview={devPreview}
-                  onMax={(value) => setAmount(value)}
                 />
                 {amountMode === 'receive' && destination.kind === 'evm' && !destination.pricing && (
                   <p className="fine-print">
