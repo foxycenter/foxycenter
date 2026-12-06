@@ -34,8 +34,14 @@ export function isWalletConnectOriginDenied(value) {
   return false
 }
 
+// Otra pestaña de FoxySwap (con una versión anterior) dejó la base de
+// WalletConnect bloqueada: hasta cerrarla, ninguna pestaña puede preparar el enlace.
+export const WC_STORAGE_BLOCKED_MESSAGE =
+  'Otra pestaña de FoxySwap abierta está bloqueando la conexión. Cierra las demás pestañas de FoxySwap en Chrome (deja solo esta) y toca «Reintentar».'
+
 export function walletConnectUriFailureMessage(reason, { qr } = {}) {
   if (reason === 'origin-denied') return WC_ORIGIN_DENIED_MESSAGE
+  if (reason === 'storage-blocked') return WC_STORAGE_BLOCKED_MESSAGE
   return qr ? WC_QR_NETWORK_MESSAGE : WC_URI_NETWORK_MESSAGE
 }
 

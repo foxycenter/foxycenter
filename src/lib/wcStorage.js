@@ -4,28 +4,20 @@
 // quedarse colgadas si el websocket no conecta.
 
 export const WC_RETRY_KEY = 'foxyswap.wc.uriRetry'
-const WC_DB = 'WALLET_CONNECT_V2_INDEXED_DB'
+export const WC_DB = 'WALLET_CONNECT_V2_INDEXED_DB'
+// Almacén que usa @walletconnect/keyvaluestorage (idb-keyval) dentro de WC_DB.
+export const WC_STORE = 'keyvaluestorage'
 
-export function deleteDatabase(name, timeoutMs = 3000) {
-  return new Promise((resolve) => {
-    let done = false
-    const finish = () => {
-      if (!done) {
-        done = true
-        resolve()
-      }
-    }
-    try {
-      const req = indexedDB.deleteDatabase(name)
-      req.onsuccess = finish
-      req.onerror = finish
-      req.onblocked = finish
-    } catch {
-      finish()
-    }
-    setTimeout(finish, timeoutMs)
-  })
-}
+// IMPORTANTE (causa de «Generando enlace seguro…» sin fin, 6-dic-2026):
+// NUNCA se borra la base WC_DB con indexedDB.deleteDatabase. idb-keyval deja su
+// conexión abierta y no atiende `versionchange`, así que cualquier pestaña de
+// FoxySwap abierta (incluida la propia) BLOQUEA el borrado; la petición queda
+// pendiente para siempre y TODA apertura posterior de la base (pestaña nueva,
+// pestaña recargada, la pestaña que abre Trust al volver) queda en cola detrás:
+// WalletConnect no arranca y nunca hay enlace. Comprobado en Chrome headless:
+// al cerrar las demás pestañas el enlace aparece al instante.
+// En su lugar se VACÍA el almacén con una transacción normal (no cambia la
+// versión, no espera a nadie, no bloquea a nadie).
 
 export function clearLocalStorageKeys(storage) {
   try {
@@ -54,6 +46,122 @@ async function withTimeout(promise, ms) {
   }
 }
 
+// Vacía el almacén de WalletConnect sin borrar la base (ver nota arriba).
+// Resultado: 'cleared' | 'timeout' (la apertura quedó en cola, p. ej. detrás de
+// un borrado viejo de otra pestaña) | 'unavailable' | 'error'.
+export function clearWalletConnectStore({ idb = typeof indexedDB !== 'undefined' ? indexedDB : null, timeoutMs = 3000 } = {}) {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (result) => {
+      if (!done) {
+        done = true
+        resolve(result)
+      }
+    }
+    if (!idb) {
+      finish('unavailable')
+      return
+    }
+    const timer = setTimeout(() => finish('timeout'), timeoutMs)
+    try {
+      const req = idb.open(WC_DB)
+      req.onupgradeneeded = () => {
+        // Base inexistente: se crea igual que idb-keyval (mismo almacén) para
+        // que WalletConnect la pueda usar después.
+        try {
+          const db = req.result
+          if (!db.objectStoreNames.contains(WC_STORE)) db.createObjectStore(WC_STORE)
+        } catch {
+          // ignorar
+        }
+      }
+      req.onerror = () => {
+        clearTimeout(timer)
+        finish('error')
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        // Si algún día alguien pide cambiar la versión, no la bloqueamos.
+        db.onversionchange = () => db.close()
+        if (done) {
+          db.close()
+          return
+        }
+        try {
+          if (!db.objectStoreNames.contains(WC_STORE)) {
+            db.close()
+            clearTimeout(timer)
+            finish('cleared')
+            return
+          }
+          const tx = db.transaction(WC_STORE, 'readwrite')
+          tx.objectStore(WC_STORE).clear()
+          tx.oncomplete = () => {
+            db.close()
+            clearTimeout(timer)
+            finish('cleared')
+          }
+          tx.onerror = tx.onabort = () => {
+            db.close()
+            clearTimeout(timer)
+            finish('error')
+          }
+        } catch {
+          db.close()
+          clearTimeout(timer)
+          finish('error')
+        }
+      }
+    } catch {
+      clearTimeout(timer)
+      finish('error')
+    }
+  })
+}
+
+// ¿Se puede abrir la base de WalletConnect ahora? 'ok' | 'blocked' (la apertura
+// no termina: hay un borrado pendiente, normalmente de otra pestaña con una
+// versión vieja de FoxySwap) | 'unavailable' | 'error'.
+export function probeWalletConnectStorage({ idb = typeof indexedDB !== 'undefined' ? indexedDB : null, timeoutMs = 2500 } = {}) {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (r) => {
+      if (!done) {
+        done = true
+        resolve(r)
+      }
+    }
+    if (!idb) {
+      finish('unavailable')
+      return
+    }
+    const timer = setTimeout(() => finish('blocked'), timeoutMs)
+    try {
+      const req = idb.open(WC_DB)
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result
+          if (!db.objectStoreNames.contains(WC_STORE)) db.createObjectStore(WC_STORE)
+        } catch {
+          // ignorar
+        }
+      }
+      req.onsuccess = () => {
+        try { req.result.close() } catch { /* ignorar */ }
+        clearTimeout(timer)
+        finish('ok')
+      }
+      req.onerror = () => {
+        clearTimeout(timer)
+        finish('error')
+      }
+    } catch {
+      clearTimeout(timer)
+      finish('error')
+    }
+  })
+}
+
 // Borra sesiones y emparejamientos guardados en memoria y en IndexedDB.
 // `provider` es el EthereumProvider de WalletConnect (opcional).
 export async function clearStaleWalletConnectData(provider) {
@@ -79,15 +187,15 @@ export async function clearStaleWalletConnectData(provider) {
       // ignorar
     }
   }
-  if (typeof indexedDB !== 'undefined') await deleteDatabase(WC_DB)
+  await clearWalletConnectStore()
   if (typeof localStorage !== 'undefined') clearLocalStorageKeys(localStorage)
 }
 
-// Versiones sin dependencias del navegador para el arranque (ver
-// walletConnectResume.guardWalletSession).
+// Para el arranque (ver walletConnectResume.guardWalletSession): vacía el
+// almacén, NUNCA borra la base (borrarla bloquea WalletConnect en todas las
+// pestañas). Se mantiene el nombre por compatibilidad.
 export function deleteWalletConnectDatabase() {
-  if (typeof indexedDB === 'undefined') return Promise.resolve()
-  return deleteDatabase(WC_DB)
+  return clearWalletConnectStore()
 }
 
 export function clearWalletConnectLocalKeys(storage) {
