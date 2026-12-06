@@ -243,6 +243,19 @@ export async function requestAccounts(provider) {
   throw new Error(`La billetera no permite pedir cuentas (sin request). ${describeProviders()}`)
 }
 
+// ¿Se conecta directo con el conector de la billetera (sin pedir cuentas antes a
+// window.ethereum)? Sí cuando es una billetera de extensión descubierta por
+// EIP-6963 (id = rdns, p. ej. «io.metamask») y la página NO está dentro de una
+// billetera. Su conector habla con SU proveedor: window.ethereum puede ser otra
+// billetera (Rabby, Brave Wallet), que recibiría la petición de cuentas primero,
+// o no existir (billetera que solo anuncia por EIP-6963: «No se encontró la
+// billetera inyectada»). Dentro de una billetera (navegador dapp) se conserva el
+// flujo anterior (pedir cuentas en el mismo toque).
+export function shouldConnectWithConnector({ connector, inThisWallet = false, walletBrowserId = null } = {}) {
+  if (!connector || inThisWallet || walletBrowserId) return false
+  return connector.type === 'injected' && connector.id !== 'injected'
+}
+
 export function hasRequestableProvider(prefer, ethereum) {
   return Boolean(getRequestProvider(prefer, ethereum))
 }
