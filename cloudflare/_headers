@@ -1,0 +1,20 @@
+# Equivalente de las reglas [[headers]] de netlify.toml (ver cloudflare/README.md).
+
+# Netlify añade HSTS por su cuenta; aquí se declara explícito para tener lo mismo.
+/*
+  Strict-Transport-Security: max-age=31536000
+
+# /version.json nunca debe cachearse (revisión de versión, PR #11).
+/version.json
+  Cache-Control: no-cache, no-store, must-revalidate
+  Content-Type: application/json; charset=utf-8
+
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/
+  Cache-Control: no-cache, must-revalidate
+
+# Archivos con hash en el nombre: nunca cambian.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
