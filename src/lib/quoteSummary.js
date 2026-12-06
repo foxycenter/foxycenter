@@ -57,3 +57,13 @@ export function summarizeQuote(quote, meta) {
     : quote.fees ?? null
   return { privacy, btcSource, payText, receiveText, minText, fees, destCost: destCostFromQuote(quote) }
 }
+
+// Nota bajo el resumen (modo privado, origen no BTC). El monto que escribe el
+// usuario es lo que PAGA (pay-first): lo que recibe el destinatario sale de la
+// cotización. Antes decía "el destinatario reciba <monto escrito> <moneda destino>",
+// que confundía el monto a pagar con la moneda de destino (p. ej. "5000 ETH").
+export function payFirstNote(quote, meta) {
+  const { privacy, btcSource, payText } = summarizeQuote(quote, meta)
+  if (!privacy || btcSource) return null
+  return `Pagas ${payText}: es lo que descuenta tu billetera (la cotización puede ajustar lo que escribiste hasta un 0,75 % para cuadrar el cobro). Lo que recibe el destinatario ya tiene descontados el costo de puente y red y las comisiones.`
+}

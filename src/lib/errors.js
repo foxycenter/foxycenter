@@ -139,6 +139,8 @@ export function translateError(error) {
   if (/connector not connected|ConnectorNotConnected|not connected/i.test(msg))
     return 'La billetera no está conectada. Conéctala y vuelve a intentar.'
   if (isWalletTransportError(error)) return SIGN_RETRY_MESSAGE
+  if (/unknown rpc error/i.test(msg))
+    return 'Tu billetera rechazó la solicitud sin mostrar el motivo. No se envió nada. Abre la billetera, confirma que está en la red de origen y vuelve a intentar; si se repite, desconéctala y vuelve a conectarla.'
   if (/allowance|approve/i.test(msg) && /revert/i.test(msg))
     return 'La aprobación del token no se completó. No se envió el swap. Vuelve a intentar.'
   if (/gas required exceeds|exceeds the balance|insufficient funds for gas/i.test(msg))
