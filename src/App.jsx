@@ -58,6 +58,8 @@ import {
   saveFormState,
 } from './lib/inflight.js'
 import { formatUnitsTrim, formatUsdcAmount, normalizeAmountInput, shortAddress, trimDecimal } from './lib/format.js'
+import { readDevPreviewSaldo } from './lib/sourceBalance.js'
+import { SourceBalance } from './components/SourceBalance.jsx'
 
 function TokenWithBadge({ tokenIcon, chainIcon }) {
   return (
@@ -83,6 +85,15 @@ export default function App() {
   const disconnect = useDisconnectWallet()
   const autoConnect = useWalletAutoConnect()
   useWalletConnectResume()
+
+  // Solo en `vite dev` con ?previewSaldo=1: simula saldo para capturas. Vite
+  // deja esto en null en la build de producción.
+  const devPreview = useMemo(
+    () => (import.meta.env.DEV
+      ? readDevPreviewSaldo(typeof window !== 'undefined' ? window.location.search : '', { enabled: true })
+      : null),
+    [],
+  )
 
   const [integratorId, setIntegratorId] = useState(null)
   const [configLoaded, setConfigLoaded] = useState(false)
@@ -130,6 +141,13 @@ export default function App() {
   const stopTracking = useRef(null)
   const walletWaitRef = useRef(null)
   const liveAbort = useRef(null)
+
+  useEffect(() => {
+    if (!devPreview) return
+    setSourceChainId(devPreview.chainId)
+    setSourceTokenSymbol(devPreview.tokenSymbol)
+  }, [devPreview])
+
 
   const sourceChain = findSourceChain(sourceChainId) ?? SOURCE_CHAINS[0]
   const sourceTokens = useMemo(() => sourceTokensForChain(sourceChain), [sourceChain])
@@ -570,15 +588,15 @@ export default function App() {
         </a>
         <div className="topbar-right">
           <span className="tag tag-region">LATAM / GLOBAL</span>
-          {walletReady ? (
+          {walletReady || devPreview ? (
             <button
               type="button"
               className="btn btn-wallet is-connected"
-              onClick={() => disconnect()}
+              onClick={() => { if (walletReady) disconnect() }}
               title="Desconectar"
-              aria-label={`Desconectar ${shortAddress(address, 4)}`}
+              aria-label={`Desconectar ${shortAddress(address || devPreview?.address, 4)}`}
             >
-              {shortAddress(address, 4)}
+              {shortAddress(address || devPreview?.address, 4)}
             </button>
           ) : autoConnect.inWallet ? (
             <button
@@ -674,6 +692,17 @@ export default function App() {
                   value={amount}
                   onChange={(e) => setAmount(normalizeAmountInput(e.target.value))}
                   autoComplete="off"
+                />
+                <SourceBalance
+                  connected={isConnected}
+                  isBtcSource={isBtcSource}
+                  amountMode={amountMode}
+                  account={address}
+                  chainId={sourceChain.id}
+                  token={sourceToken}
+                  refreshKey={order?.reference ?? step}
+                  preview={devPreview}
+                  onMax={(value) => setAmount(value)}
                 />
                 {amountMode === 'receive' && destination.kind === 'evm' && !destination.pricing && (
                   <p className="fine-print">

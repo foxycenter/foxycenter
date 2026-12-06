@@ -79,6 +79,27 @@ export async function checkSourceBalance({ quote, account, publicClient, describ
   })
 }
 
+// Lee el saldo del token de origen (nativo o ERC-20). Si falla, tarda o faltan
+// datos, devuelve null: la UI no muestra nada y no lanza error.
+export async function readSourceBalance({ account, publicClient, token, timeoutMs = 8000 }) {
+  if (!account || !publicClient || !token) return null
+  const isNative = Boolean(token.isNative)
+  if (!isNative && !token.address) return null
+  try {
+    const have = isNative
+      ? await withTimeout(publicClient.getBalance({ address: account }), timeoutMs)
+      : await withTimeout(publicClient.readContract({
+          address: token.address,
+          abi: ERC20_BALANCE_ABI,
+          functionName: 'balanceOf',
+          args: [account],
+        }), timeoutMs)
+    return BigInt(have)
+  } catch {
+    return null
+  }
+}
+
 export function insufficientBalanceMessage(err) {
   const where = err.chainName ? ` en ${err.chainName}` : ''
   if (err.symbol && Number.isInteger(err.decimals)) {

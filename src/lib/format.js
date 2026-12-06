@@ -55,3 +55,17 @@ export function normalizeAmountInput(text) {
     .replace(',', '.')
     .replace(/[^0-9.]/g, '')
 }
+
+// Saldo en pantalla: recorta decimales con formatUnitsTrim (hasta 6).
+// Si el número es entero, agrupa miles con punto (1.250.000), como en español.
+// Si tiene decimales, deja el punto decimal del helper (1.234), igual que el monto.
+export function formatBalanceAmount(value, decimals, maxFraction = 6) {
+  const text = formatUnitsTrim(value, decimals, maxFraction)
+  if (!text || text === '—' || text.includes('e') || text.includes('E')) return text
+  if (text.includes('.')) return text
+  if (!/^-?\d+$/.test(text)) return text
+  const neg = text.startsWith('-')
+  const digits = neg ? text.slice(1) : text
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return neg ? `-${grouped}` : grouped
+}
