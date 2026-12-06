@@ -21,7 +21,7 @@ import {
   walletConnectUriFailureMessage,
   watchWalletConnectOriginDenied,
 } from '../lib/wcOriginDenied.js'
-import { clearStaleWalletConnectData } from '../lib/wcStorage.js'
+import { clearStaleWalletConnectData, probeWalletConnectStorage } from '../lib/wcStorage.js'
 import {
   WC_URI_TIMEOUT_MS,
   clearWcRetry,
@@ -50,6 +50,20 @@ export function isMobileBrowser() {
 export { hasInjectedProvider }
 
 const FALLBACK_MS = 2000
+// El proveedor de WalletConnect normalmente está listo en < 1 s. Si no responde
+// en este plazo, se revisa si la base de datos está bloqueada (otra pestaña).
+const PROVIDER_WAIT_MS = 4000
+const TIMED_OUT = Symbol('timeout')
+
+function withTimeout(promise, ms) {
+  let timer
+  return Promise.race([
+    Promise.resolve(promise).catch(() => null),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(TIMED_OUT), ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
 
 export default function WalletSheet({ open, onClose, autoConnect }) {
   const connectors = useConnectors()
@@ -250,14 +264,18 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     setWcSlow(false)
   }
 
+  // «Reintentar»: reinicio completo. Limpia sesiones/emparejamientos viejos (sin
+  // borrar la base, que bloquearía otras pestañas) y recarga: la página nueva
+  // crea un proveedor WalletConnect nuevo y genera un enlace nuevo. Nada aquí
+  // puede quedarse esperando: si el proveedor no responde, se sigue sin él.
   async function retryWalletConnectAfterTimeout(wallet, { auto }) {
     logDiag('pairing', { ev: 'retry-reload', auto: Boolean(auto) })
     clearUriTimer()
     wcPending.current = false
     wcUriRef.current = ''
-    const provider = await wcConnector?.getProvider?.().catch(() => null)
-    await clearStaleWalletConnectData(provider)
     writeWcRetry({ walletId: wallet?.id ?? null, auto })
+    const provider = await withTimeout(wcConnector?.getProvider?.(), 1500)
+    await withTimeout(clearStaleWalletConnectData(provider === TIMED_OUT ? null : provider), 4000)
     window.location.reload()
   }
 
@@ -291,24 +309,6 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     // Un intento anterior que nunca generó el enlace no debe bloquear uno nuevo.
     if (wcPending.current && wcUriRef.current) return
     logDiag('pairing', { ev: 'start', wallet: wallet?.id ?? 'wc' })
-    // ¿Ya hay una sesión aprobada en esta pestaña (se cayó la conexión de la
-    // página, no la de la billetera)? El usuario tocó conectar: se restaura esa
-    // sesión en vez de generar un enlace nuevo que puede quedarse colgado.
-    try {
-      const provider = await wcConnector?.getProvider?.()
-      if (provider?.session) {
-        repairProviderAccounts(provider)
-        const ok = await resumeWalletConnectSession(wagmiConfig).catch(() => false)
-        logDiag('pairing', { ev: 'reuse-session', ok })
-        if (ok) {
-          setWc(null)
-          onClose()
-          return
-        }
-      }
-    } catch {
-      // sigue con un emparejamiento normal
-    }
     const attempt = ++wcAttempt.current
     wcPending.current = true
     setWcUriFailed(false)
@@ -316,6 +316,49 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     wcOriginDenied.current = false
     wcOriginWatch.current?.()
     wcOriginWatch.current = null
+    wcUriRef.current = ''
+    // Los temporizadores («Reintentar» a los 8 s, error a los 15 s) se arman
+    // ANTES de cualquier espera: aunque el proveedor no responda nunca, el
+    // usuario siempre ve «Reintentar».
+    armUriTimeout(wallet)
+    const failNow = (reason) => {
+      if (wcAttempt.current !== attempt || wcUriRef.current) return
+      wcPending.current = false
+      clearUriTimer()
+      setWcUriFailReason(reason)
+      setWcUriFailed(true)
+    }
+    // ¿Ya hay una sesión aprobada en esta pestaña (se cayó la conexión de la
+    // página, no la de la billetera)? El usuario tocó conectar: se restaura esa
+    // sesión en vez de generar un enlace nuevo que puede quedarse colgado.
+    const provider = await withTimeout(wcConnector?.getProvider?.(), PROVIDER_WAIT_MS)
+    if (wcAttempt.current !== attempt) return
+    if (provider === TIMED_OUT) {
+      const storage = await probeWalletConnectStorage()
+      logDiag('pairing', { ev: 'provider-timeout', storage })
+      if (storage === 'blocked') {
+        failNow('storage-blocked')
+        return
+      }
+      // Si la base responde, se sigue: connect() espera al proveedor y los
+      // temporizadores cubren el caso en que tampoco llegue.
+    } else if (provider?.session) {
+      try {
+        repairProviderAccounts(provider)
+        const ok = await resumeWalletConnectSession(wagmiConfig).catch(() => false)
+        logDiag('pairing', { ev: 'reuse-session', ok })
+        if (wcAttempt.current !== attempt) return
+        if (ok) {
+          wcPending.current = false
+          clearUriTimer()
+          setWc(null)
+          onClose()
+          return
+        }
+      } catch {
+        // sigue con un emparejamiento normal
+      }
+    }
     // Marca el inicio del emparejamiento: si Chrome recarga la pestaña mientras
     // el usuario aprueba en la billetera, al volver se recupera la sesión aprobada.
     markWalletConnectPairingStarted()
@@ -325,8 +368,6 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
     allowWalletConnection()
     // Para que cada firma/aprobación abra esta misma billetera en el celular.
     rememberWalletConnectWallet(mobile ? wallet?.id ?? null : null)
-    wcUriRef.current = ''
-    armUriTimeout(wallet)
     const onOriginDenied = () => {
       if (wcUriRef.current) return
       wcOriginDenied.current = true
@@ -335,9 +376,9 @@ export default function WalletSheet({ open, onClose, autoConnect }) {
       wcPending.current = false
       clearUriTimer()
     }
-    wcConnector?.getProvider?.().then((provider) => {
-      if (!provider || wcUriRef.current) return
-      wcOriginWatch.current = watchWalletConnectOriginDenied(provider, onOriginDenied)
+    wcConnector?.getProvider?.().then((p) => {
+      if (!p || wcUriRef.current) return
+      wcOriginWatch.current = watchWalletConnectOriginDenied(p, onOriginDenied)
     }).catch(() => {})
     connect(
       { connector: wcConnector },
