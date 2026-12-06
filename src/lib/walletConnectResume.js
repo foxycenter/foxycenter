@@ -137,7 +137,15 @@ export function clearWalletConnectSessionActive(storage = safeSessionStorage()) 
 export const WC_LAST_ACTIVE_KEY = 'foxyswap.wc.lastActiveAt'
 export const WC_WALLET_REQUEST_KEY = 'foxyswap.wc.walletRequestAt'
 export const LAST_ACTIVE_TTL_MS = 30 * 60 * 1000
-export const WALLET_REQUEST_TTL_MS = 5 * 60 * 1000
+// 10 min (antes 5): Trust puede tardar en devolver al usuario y la pestaña nueva
+// puede abrirse cerca del límite de la propuesta (5 min). Solo restaura una
+// sesión YA aprobada que exista; nunca crea una conexión nueva.
+export const WALLET_REQUEST_TTL_MS = 10 * 60 * 1000
+// Con una petición a la billetera hace menos de 30 min, una pestaña nueva NO
+// vacía los datos de WalletConnect (la otra pestaña o la aprobación en curso
+// los necesitan). Antes el borrado quedaba bloqueado por la otra pestaña y en la
+// práctica no ocurría; desde que el vaciado es real (PR #7) hay que evitarlo aquí.
+export const WC_KEEP_DATA_MS = 30 * 60 * 1000
 
 function readStamp(storage, key) {
   try {
@@ -331,9 +339,16 @@ export function guardWalletSession({
   }
   const removed = [...clearWagmiStorage(local), ...clearWalletConnectLocalKeys(local)]
   forgetWalletConnectWallet(local)
+  if (stampFresh(requestAt, WC_KEEP_DATA_MS, now)) {
+    // Visita nueva (no se conecta nada), pero hubo una petición a la billetera
+    // hace poco: los datos de WalletConnect se dejan intactos.
+    removeStamp(local, WC_LAST_ACTIVE_KEY)
+    logDiag('guard', { decision: 'clean', removed: removed.length, wcData: 'kept', ageS: Math.round((now - requestAt) / 1000) })
+    return { decision: 'clean', removed, kept: true }
+  }
   clearSharedWalletMarks(local)
-  // IndexedDB de WalletConnect (sesiones y emparejamientos). Se pide el borrado
-  // antes de que nada abra la base: la petición queda primera en la cola.
+  // IndexedDB de WalletConnect (sesiones y emparejamientos): se VACÍA el almacén
+  // (nunca se borra la base) antes de que nada la abra.
   try {
     Promise.resolve(deleteWalletConnectDb()).catch(() => {})
   } catch {
@@ -371,7 +386,39 @@ export function repairProviderAccounts(provider) {
   }
 }
 
+// ── Otra pestaña recibió la aprobación ──────────────────────────────────────
+// Todas las pestañas comparten la identidad del cliente WalletConnect (misma
+// IndexedDB), así que el relay entrega la aprobación UNA vez: a la pestaña que
+// esté despierta (en Android, la pestaña nueva que abre Trust). La pestaña
+// original (congelada mientras tanto) nunca la recibe y su copia en memoria no
+// ve la sesión que la otra guardó. Comprobado en Chrome headless: la pestaña
+// original queda en «Conectar billetera» para siempre.
+// Si en IndexedDB hay una sesión vigente que esta pestaña no conoce, la única
+// forma fiable de leerla es recargar (una vez cada 10 min como máximo). Al
+// recargar, la marca de esta pestaña permite restaurar esa sesión ya aprobada.
+export const WC_OTHER_TAB_RELOAD_KEY = 'foxyswap.wc.otherTabReloadAt'
+export const OTHER_TAB_RELOAD_GAP_MS = 10 * 60 * 1000
+
+export function shouldReloadForSharedSession({ stored, knownTopics = [], lastReloadAt = null, now = Date.now() }) {
+  if (!Array.isArray(stored) || !stored.length) return false
+  if (lastReloadAt && now - lastReloadAt < OTHER_TAB_RELOAD_GAP_MS && lastReloadAt <= now + CLOCK_SKEW_MS) return false
+  const known = new Set(knownTopics)
+  return stored.some((s) => s.expiry * 1000 > now && !known.has(s.topic))
+}
+
+export function readOtherTabReloadAt(storage = safeSessionStorage()) {
+  return readStamp(storage, WC_OTHER_TAB_RELOAD_KEY)
+}
+export function markOtherTabReload(now = Date.now(), storage = safeSessionStorage()) {
+  writeStamp(storage, WC_OTHER_TAB_RELOAD_KEY, now)
+}
+
 let running = null
+// Motivo del último intento fallido (para decidir si conviene recargar la pestaña).
+let lastResumeWhy = ''
+export function lastResumeFailure() {
+  return lastResumeWhy
+}
 
 export function resumeWalletConnectSession(config) {
   if (running) return running
@@ -382,6 +429,7 @@ export function resumeWalletConnectSession(config) {
 }
 
 async function doResume(config) {
+  lastResumeWhy = ''
   if (!config || config.state?.status === 'connected') return false
   const pendingStartedAt = readWalletConnectPairingStarted()
   const active = readWalletConnectSessionActive()
@@ -400,12 +448,14 @@ async function doResume(config) {
   if (!provider) return false
   if (provider.session) {
     if (!isSessionAcceptable(provider.session, pairingOk ? pendingStartedAt : null, activeOk ? active : null)) {
+      lastResumeWhy = 'session-not-acceptable'
       logDiag('resume', { ok: false, why: 'session-not-acceptable' })
       return false
     }
   } else {
     const adopted = await adoptStoredWalletConnectSession(provider, pairingOk ? pendingStartedAt : null, activeOk ? active : null)
     if (!adopted) {
+      lastResumeWhy = 'no-stored-session'
       logDiag('resume', { ok: false, why: 'no-stored-session' })
       return false
     }

@@ -162,6 +162,85 @@ export function probeWalletConnectStorage({ idb = typeof indexedDB !== 'undefine
   })
 }
 
+// Lee (solo lectura) las sesiones WalletConnect guardadas en IndexedDB por
+// CUALQUIER pestaña. Devuelve [{ topic, expiry }] o null si no se pudo leer.
+// Sirve para saber si otra pestaña ya recibió la aprobación de la billetera.
+export const WC_SESSION_KEY = 'wc@2:client:0.3:session'
+export function readStoredWalletConnectSessions({ idb = typeof indexedDB !== 'undefined' ? indexedDB : null, timeoutMs = 2000 } = {}) {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (r) => {
+      if (!done) {
+        done = true
+        resolve(r)
+      }
+    }
+    if (!idb) {
+      finish(null)
+      return
+    }
+    const timer = setTimeout(() => finish(null), timeoutMs)
+    try {
+      const req = idb.open(WC_DB)
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result
+          if (!db.objectStoreNames.contains(WC_STORE)) db.createObjectStore(WC_STORE)
+        } catch {
+          // ignorar
+        }
+      }
+      req.onerror = () => {
+        clearTimeout(timer)
+        finish(null)
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        db.onversionchange = () => db.close()
+        try {
+          if (!db.objectStoreNames.contains(WC_STORE)) {
+            db.close()
+            clearTimeout(timer)
+            finish([])
+            return
+          }
+          const tx = db.transaction(WC_STORE, 'readonly')
+          const get = tx.objectStore(WC_STORE).get(WC_SESSION_KEY)
+          tx.oncomplete = () => {
+            db.close()
+            clearTimeout(timer)
+            finish(parseStoredSessions(get.result))
+          }
+          tx.onerror = tx.onabort = () => {
+            db.close()
+            clearTimeout(timer)
+            finish(null)
+          }
+        } catch {
+          db.close()
+          clearTimeout(timer)
+          finish(null)
+        }
+      }
+    } catch {
+      clearTimeout(timer)
+      finish(null)
+    }
+  })
+}
+
+export function parseStoredSessions(raw) {
+  try {
+    const list = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((x) => x && typeof x.topic === 'string')
+      .map((x) => ({ topic: x.topic, expiry: Number(x.expiry) || 0 }))
+  } catch {
+    return []
+  }
+}
+
 // Borra sesiones y emparejamientos guardados en memoria y en IndexedDB.
 // `provider` es el EthereumProvider de WalletConnect (opcional).
 export async function clearStaleWalletConnectData(provider) {
