@@ -1,5 +1,5 @@
 import { formatExpiry, secondsUntil, shortAddress } from '../lib/format.js'
-import { summarizeQuote } from '../lib/quoteSummary.js'
+import { payFirstNote, summarizeQuote } from '../lib/quoteSummary.js'
 
 function Row({ label, value, strong, hint }) {
   return (
@@ -20,6 +20,7 @@ export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, o
   const privacy = quote.privacy
   const remaining = privacy ? secondsUntil(quote.expiresAt) : null
   const expired = remaining !== null && remaining <= 0
+  const payNote = payFirstNote(quote, meta)
   const { btcSource, payText, receiveText, minText, fees, destCost } = summarizeQuote(quote, meta)
 
   return (
@@ -84,11 +85,7 @@ export default function Review({ quote, meta, onBack, onConfirm, onCancelWait, o
         )}
       </div>
 
-      {privacy && !btcSource && meta.sourceAmount && (
-        <p className="fine-print">
-          Escribiste que el destinatario reciba {meta.sourceAmount} {meta.destination.symbol}. SilentSwap ajusta el pago para que reciba al menos eso: el costo de puente y red y las comisiones se suman a lo que pagas, y el monto que llega puede quedar unos centavos por encima.
-        </p>
-      )}
+      {payNote && <p className="fine-print">{payNote}</p>}
 
       {btcSource && (
         <p className="fine-print">

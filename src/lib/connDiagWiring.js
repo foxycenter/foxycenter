@@ -1,6 +1,7 @@
 // Conecta el registro de diagnóstico (lib/connDiag.js) a los eventos del
 // navegador, de wagmi y de WalletConnect. Solo LEE eventos: no cambia nada.
 import { last4, logDiag } from './connDiag.js'
+import { describeErrorChain } from './errorChain.js'
 
 function navigationType() {
   try {
@@ -100,7 +101,8 @@ export function installConnectionDiagnostics(config, extra = {}) {
     .catch((e) => logDiag('wc-init', { ok: false, ...errInfo(e) }))
 }
 
-// Para los catch del flujo de firma: etapa + código + mensaje recortado.
+// Para los catch del flujo de firma: etapa + nombre/código/mensaje + cadena de causas
+// (c1..c3: motivo real de la billetera), todo sanitizado.
 export function logRequestError(stage, error) {
-  logDiag('request-error', { stage, name: error?.name ?? '', ...errInfo(error) })
+  logDiag('request-error', { stage, ...describeErrorChain(error) })
 }

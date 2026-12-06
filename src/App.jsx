@@ -685,6 +685,8 @@ export default function App() {
           resolveChain: (id) => findSourceChain(id)?.viemChain ?? null,
           onStatus: (st) => {
             touch()
+            // Solo el paso (reset a cero o aprobar exacto) y la red: sin direcciones ni montos.
+            logDiag('approve-step', { step: st, chain: sourceChain.id, sym: sourceToken.symbol })
             setPlacingStatus(st === 'reset' ? 'Primero se pone en cero la aprobación anterior…' : `Aprueba exactamente el monto a pagar en tu billetera…`)
           },
         }))

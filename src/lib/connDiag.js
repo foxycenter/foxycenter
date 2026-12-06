@@ -78,10 +78,13 @@ export function sanitizeDiagText(value, max = MAX_TEXT) {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s
 }
 
-function sanitizeValue(v) {
+// Los campos de error (msg, c1..c3) admiten más texto que el resto.
+const LONG_KEYS = /^(msg|c[1-3])$/
+
+function sanitizeValue(v, key = '') {
   if (v == null) return v
   if (typeof v === 'number' || typeof v === 'boolean') return v
-  return sanitizeDiagText(v, 80)
+  return sanitizeDiagText(v, LONG_KEYS.test(key) ? 160 : 80)
 }
 
 export function readDiag(storage = sharedStore(), now = Date.now()) {
@@ -108,7 +111,7 @@ export function logDiag(type, data = {}, { storage = sharedStore(), now = Date.n
     const entry = { t: now, tab: sanitizeDiagText(tab, 6), type: sanitizeDiagText(type, 32) }
     for (const [k, v] of Object.entries(data || {})) {
       if (/topic|symkey|uri|token|integrator|key|address|account/i.test(k) && k !== 'addr4') continue
-      entry[k] = sanitizeValue(v)
+      entry[k] = sanitizeValue(v, k)
     }
     const list = readDiag(storage, now)
     list.push(entry)
