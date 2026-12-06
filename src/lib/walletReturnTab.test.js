@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   LAST_ACTIVE_TTL_MS,
   WALLET_REQUEST_TTL_MS,
+  WC_KEEP_DATA_MS,
   WC_LAST_ACTIVE_KEY,
   WC_WALLET_REQUEST_KEY,
   clearWalletRequestSent,
@@ -75,7 +76,7 @@ test('tras «Desconectar» (borra las marcas compartidas) una pestaña nueva NO 
 test('pestaña nueva y todo viejo: limpia como antes y borra las marcas compartidas', () => {
   const local = sharedLocal()
   markWalletConnectLastActive(NOW - LAST_ACTIVE_TTL_MS - 1000, local)
-  markWalletRequestSent(NOW - WALLET_REQUEST_TTL_MS - 1000, local)
+  markWalletRequestSent(NOW - WC_KEEP_DATA_MS - 1000, local)
   const r = guard(store(), local)
   assert.equal(r.decision, 'clean')
   assert.equal(r.db, 1)
@@ -181,4 +182,23 @@ test('?wcredirect=0 apaga el redirect 2 h en el navegador; ?wcredirect=1 lo vuel
   assert.equal(st.getItem(WC_NO_REDIRECT_KEY), null)
   isWalletConnectRedirectEnabled('?wcredirect=0', st, NOW)
   assert.equal(isWalletConnectRedirectEnabled('?wcredirect=1', st, NOW), true)
+})
+
+test('pestaña nueva 6 min después de pedir la aprobación: restaura (ventana de 10 min)', () => {
+  const local = sharedLocal()
+  markWalletRequestSent(NOW - 6 * 60_000, local)
+  const r = guard(store(), local)
+  assert.equal(r.decision, 'resume')
+  assert.equal(r.db ?? 0, 0)
+})
+
+test('pestaña nueva 15 min después de pedir la aprobación: no conecta, pero NO vacía WalletConnect', () => {
+  const local = sharedLocal()
+  markWalletRequestSent(NOW - 15 * 60_000, local)
+  const r = guard(store(), local)
+  assert.equal(r.decision, 'clean')
+  assert.equal(r.kept, true)
+  assert.equal(r.db ?? 0, 0, 'no se vacía la base: la otra pestaña / la aprobación la necesitan')
+  assert.equal(local.getItem('wagmi.store'), null, 'igual no queda conexión pegada')
+  assert.equal(readWalletRequestSent(local), NOW - 15 * 60_000)
 })
